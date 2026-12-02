@@ -1,7 +1,7 @@
 const express = require('express');
 const app = express();
 
-// CORS Header taaki aapki AsiaFlix Prime Website seedha is Render Bot Server ko Stream Post bhej sake
+// Website se seedha connection allow karne ke liye CORS headers
 app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -12,17 +12,14 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '15mb' }));
 
-// Support / Request Bot Token & Private Admin Chat ID
+// SINGLE BOT SETUP: Yahi ek bot Request aur Stream dono sambhalega
 const BOT_TOKEN = process.env.BOT_TOKEN ? process.env.BOT_TOKEN.trim() : '8967050529:AAFnXQG_sH5YqkxJBUkPzkqDkMeUc2kLUVA';
 const ADMIN_CHAT_ID = process.env.ADMIN_CHAT_ID ? process.env.ADMIN_CHAT_ID.trim() : '-1004303101631';
-
-// Stream Release Group (@aisaflixprime)
-const STREAM_BOT_TOKEN = process.env.STREAM_BOT_TOKEN ? process.env.STREAM_BOT_TOKEN.trim() : BOT_TOKEN;
 const STREAM_GROUP_ID = process.env.STREAM_GROUP_ID ? process.env.STREAM_GROUP_ID.trim() : '@aisaflixprime';
 
-async function sendTelegramMessage(token, chatId, text, replyMarkup = null) {
+async function sendTelegramMessage(chatId, text, replyMarkup = null) {
     try {
-        const url = `https://api.telegram.org/bot${token}/sendMessage`;
+        const url = `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`;
         const body = {
             chat_id: chatId,
             text: text,
@@ -30,21 +27,24 @@ async function sendTelegramMessage(token, chatId, text, replyMarkup = null) {
             disable_web_page_preview: false
         };
         if (replyMarkup) body.reply_markup = replyMarkup;
+
         const response = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
         });
-        return await response.json();
+        const data = await response.json();
+        console.log(`📤 Telegram Message Response (${chatId}):`, JSON.stringify(data));
+        return data;
     } catch (err) {
         console.error('❌ Telegram sendMessage Error:', err);
         return { ok: false, error: String(err) };
     }
 }
 
-async function sendTelegramPhoto(token, chatId, photoUrl, caption, replyMarkup = null) {
+async function sendTelegramPhoto(chatId, photoUrl, caption, replyMarkup = null) {
     try {
-        const url = `https://api.telegram.org/bot${token}/sendPhoto`;
+        const url = `https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto`;
         const body = {
             chat_id: chatId,
             photo: photoUrl,
@@ -52,6 +52,7 @@ async function sendTelegramPhoto(token, chatId, photoUrl, caption, replyMarkup =
             parse_mode: 'HTML'
         };
         if (replyMarkup) body.reply_markup = replyMarkup;
+
         const response = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -59,20 +60,24 @@ async function sendTelegramPhoto(token, chatId, photoUrl, caption, replyMarkup =
         });
         const data = await response.json();
         if (!data.ok) {
-            // Fallback to sendMessage if photo URL fails
-            return await sendTelegramMessage(token, chatId, caption, replyMarkup);
+            return await sendTelegramMessage(chatId, caption, replyMarkup);
         }
         return data;
     } catch (err) {
-        return await sendTelegramMessage(token, chatId, caption, replyMarkup);
+        return await sendTelegramMessage(chatId, caption, replyMarkup);
     }
 }
 
 app.get('/', (req, res) => {
-    res.send('AsiaFlix Dual Bot Server (Support + Stream Broadcaster) is running live! 🌸🚀');
+    res.send('AsiaFlix Unified Bot (Requests + Stream Releases) is running live! 🌸🚀');
 });
 
-// 🎬 NEW ROUTE: Website / Google Sheet Stream Release Auto-Poster to @aisaflixprime
+app.get('/test-group', async (req, res) => {
+    const result = await sendTelegramMessage(ADMIN_CHAT_ID, '🤖 <b>AsiaFlix Unified Bot</b> is active for both Requests & Stream Releases!');
+    res.send(result);
+});
+
+// 1. STREAM RELEASE ROUTE: Website/Sheet mein stream add hone par @aisaflixprime mein post karega
 app.post('/announce-stream', async (req, res) => {
     try {
         const {
@@ -116,8 +121,8 @@ app.post('/announce-stream', async (req, res) => {
         };
 
         const result = thumbnailUrl
-            ? await sendTelegramPhoto(STREAM_BOT_TOKEN, chatTarget, thumbnailUrl, caption, replyMarkup)
-            : await sendTelegramMessage(STREAM_BOT_TOKEN, chatTarget, caption, replyMarkup);
+            ? await sendTelegramPhoto(chatTarget, thumbnailUrl, caption, replyMarkup)
+            : await sendTelegramMessage(chatTarget, caption, replyMarkup);
 
         res.status(200).json(result);
     } catch (err) {
@@ -126,7 +131,7 @@ app.post('/announce-stream', async (req, res) => {
     }
 });
 
-// 📩 Website Request / Issue Direct Endpoint (Never sends empty Request: "")
+// 2. WEBSITE REQUEST ROUTE: Website se aane wali drama request/issue ko Admin Group mein bhejega
 app.post('/website-request', async (req, res) => {
     try {
         const { name, userId, requestText, type } = req.body || {};
@@ -135,21 +140,21 @@ app.post('/website-request', async (req, res) => {
             return res.status(200).json({ ok: true, skipped: 'empty_request' });
         }
         const msg = `📩 <b>New ${type || 'Request'}!</b>\n\n👤 <b>Name:</b> ${name || 'Viewer'}\n🆔 <b>User ID:</b> ${userId || 'WebUser'}\n💬 <b>Request:</b> "${cleanText}"`;
-        const result = await sendTelegramMessage(BOT_TOKEN, ADMIN_CHAT_ID, msg);
+        const result = await sendTelegramMessage(ADMIN_CHAT_ID, msg);
         res.status(200).json(result);
     } catch (err) {
         res.status(500).json({ ok: false, error: String(err) });
     }
 });
 
-// 🤖 Telegram Webhook Handler (Ignores Join/Leave & Empty Messages 100%)
+// 3. TELEGRAM WEBHOOK: Sirf Private Chat & Admin Reply handle karega (Join/Leave ignore karega)
 app.post('*', async (req, res) => {
     try {
         const update = req.body;
         if (update && update.message) {
             const msg = update.message;
 
-            // 1. STRICT FIX: Ignore group join, leave, pinned, or non-text service messages!
+            // Group Join, Leave, Pinned ya bina text wale messages ko turant ignore karein
             if (
                 msg.new_chat_members ||
                 msg.left_chat_member ||
@@ -162,40 +167,40 @@ app.post('*', async (req, res) => {
             }
 
             const chatId = msg.chat.id.toString();
-            const chatType = msg.chat.type; // 'private', 'group', 'supergroup', 'channel'
+            const chatType = msg.chat.type;
             const text = msg.text.trim();
             const userName = msg.from?.first_name || 'User';
 
-            // 2. If message is inside a public/stream group (not ADMIN_CHAT_ID and not private DM), do NOT spam "Request sent!"
+            // Public Stream Group (@aisaflixprime) ke andar kisi message par "Request sent!" spam na karein
             if (chatType !== 'private' && chatId !== ADMIN_CHAT_ID) {
                 return res.status(200).send('OK');
             }
 
-            // 3. Admin reply from ADMIN_CHAT_ID back to user
+            // Admin Group se user ko reply
             if (chatId === ADMIN_CHAT_ID && msg.reply_to_message) {
                 const repliedText = msg.reply_to_message.text || '';
                 const match = repliedText.match(/User ID:\s*([-\d]+)/);
                 if (match && match[1]) {
-                    await sendTelegramMessage(BOT_TOKEN, match[1], `<b>Admin 🛡️:</b>\n\n${text}`);
+                    await sendTelegramMessage(match[1], `<b>Admin 🛡️:</b>\n\n${text}`);
                 }
             }
-            // 4. Direct private message from a user to the Request Bot
+            // Normal user ka bot ko direct private message
             else if (chatType === 'private' && chatId !== ADMIN_CHAT_ID) {
                 if (text === '/start') {
-                    await sendTelegramMessage(BOT_TOKEN, chatId, 'Namaste! AsiaFlix Request Bot par aapka swagat hai. Apni movie ya series ka naam yahan bhejiye! 🍿');
+                    await sendTelegramMessage(chatId, 'Namaste! AsiaFlix Request Bot par aapka swagat hai. Apni movie ya series ka naam yahan bhejiye! 🍿');
                 } else {
                     await sendTelegramMessage(
-                        BOT_TOKEN,
                         ADMIN_CHAT_ID,
                         `📩 <b>New Request!</b>\n\n👤 <b>Name:</b> ${userName}\n🆔 <b>User ID:</b> ${chatId}\n💬 <b>Request:</b> "${text}"`
                     );
-                    await sendTelegramMessage(BOT_TOKEN, chatId, 'Request sent! 🌸\nAsiaFlix Prime 🚀');
+                    await sendTelegramMessage(chatId, 'Request sent! 🌸\nAsiaFlix Prime 🚀');
                 }
             }
         }
     } catch (err) {
-        console.error('❌ Webhook Error:', err);
+        console.error('❌ Server Error:', err);
     }
+
     res.status(200).send('OK');
 });
 
