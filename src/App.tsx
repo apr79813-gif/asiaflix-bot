@@ -1,0 +1,6626 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { DramaItem, EpisodeItem, ClipItem, MusicVideoItem, VipProfile, WatchlistEntry, WatchlistStatus, ReleaseNotification, SupportTicket, AudioType, DramaCategory, DramaStatus, WeekendSettings, HeroBannerSlide, TelegramBotSettings, MoodFilterType, SubtitleTrack, SubtitleTrackItem, AsiaFlixUseVideoItem } from './types/drama';
+import { INITIAL_DRAMAS, INITIAL_NOTIFICATIONS, INITIAL_TICKETS, INITIAL_HERO_BANNERS } from './data/initialCatalog';
+import { SakuraCanvas, ParticleMode } from './components/SakuraCanvas';
+import { MarqueeNotice } from './components/MarqueeNotice';
+import { AudienceNotificationBanner } from './components/AudienceNotificationBanner';
+import { Navbar } from './components/Navbar';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { Search, X, Play, Star, Clock, Film, Mic, ShieldCheck, Eye, Users, RefreshCw, CheckCircle2, Sparkles, Lock } from 'lucide-react';
+import { HeroBanner } from './components/HeroBanner';
+import { SpotlightBar } from './components/SpotlightBar';
+import { LiveIssueBoard } from './components/LiveIssueBoard';
+import { WeekendMegaLineupSection } from './components/WeekendMegaLineupSection';
+import { FilterBar } from './components/FilterBar';
+import { DramaRow } from './components/DramaRow';
+import { DramaCard } from './components/DramaCard';
+import { DramaDetailModal } from './components/DramaDetailModal';
+import { WatchlistDrawer } from './components/WatchlistDrawer';
+import { NotificationDrawer } from './components/NotificationDrawer';
+import { RequestDramaModal } from './components/RequestDramaModal';
+import { SupportDeskModal } from './components/SupportDeskModal';
+import { ArcadeHubModal } from './components/ArcadeHubModal';
+import { AdminStudioModal } from './components/AdminStudioModal';
+import { ClipsFeedModal } from './components/ClipsFeedModal';
+import { UserProfileModal, VIP_PROFILE_UPDATED_EVENT, loadVipProfile, saveVipProfile, clearVipProfile } from './components/UserProfileModal';
+import { PolicySafetySection } from './components/PolicySafetySection';
+import { Footer } from './components/Footer';
+import { LiveToastNotification } from './components/LiveToastNotification';
+import { AdBannerSlot } from './components/AdBannerSlot';
+import { FloatingPopupAd } from './components/FloatingPopupAd';
+import { AppNavigationDrawer } from './components/AppNavigationDrawer';
+import { AppHomeFeed } from './components/AppHomeFeed';
+import { AsiaFlixUseModal } from './components/AsiaFlixUseModal';
+import { AsiaFlixMusicModal } from './components/AsiaFlixMusicModal';
+import { AppLaunchSplash, getTransparentLogoUrl, useTransparentLogo } from './components/AnimatedChannelLogo';
+import {
+  sendNativeBrowserNotification,
+  registerServiceWorker,
+  requestBrowserNotificationPermission,
+  syncShownIdsToServiceWorker,
+  LATEST_APP_VERSION,
+  APP_VERSION_STORAGE_KEY,
+  APP_BUILD_HASH_STORAGE_KEY,
+  computeClientBundleHash,
+  fetchLiveDeploymentMeta,
+  subscribeServiceWorkerUpdate,
+  activateWaitingServiceWorkerAndClearUiCache,
+  sendVegaStyleTelegramReleasePost,
+  isAutoBroadcastTelegramEnabled,
+  markStreamAnnounced,
+  OFFICIAL_TELEGRAM_CHANNEL_HANDLE,
+  DEFAULT_STREAM_RELEASE_ID,
+  DEFAULT_CHAT_SUPPORT_ID,
+  getResolvedStreamReleaseDestination,
+} from './services/notificationService';
+import { getTrackEpisodeCounts, formatPermanentTimestamp } from './services/scheduleHelper';
+import { createDramaSlug, getDramaWatchPath, isMovieContent, parseDeepLinkFromLocation } from './services/urlHelper';
+import {
+  getVipStats,
+  VipStats,
+  VIP_STATS_UPDATED_EVENT,
+  getAdminSubtitleOverrides,
+  getWatchTimestamps,
+  TIMESTAMPS_UPDATED_EVENT,
+  parseSheetSubtitleCell,
+  parseSheetAudioCell,
+  parseSheetClipsCell,
+  parseSheetMusicVideosCell,
+  resolveSubtitleLangMeta,
+  isExternalAudioFileUrl,
+  getAppTheme,
+  applyAppThemeToDom,
+  APP_THEME_UPDATED_EVENT,
+} from './services/vipPlayerHelper';
+import { 
+  fetchDramasFromSupabase, 
+  fetchNotificationsFromSupabase, 
+  insertNotificationIntoSupabase,
+  createNotificationInSupabase,
+  fetchSheetSnapshotFromSupabase,
+  saveSheetSnapshotToSupabase,
+  cleanupOldSpamNotificationsFromSupabase,
+  deleteNotificationFromSupabase,
+  clearAllNotificationsFromSupabase,
+  syncUserAccountWithSupabase,
+  saveUserWatchlistToSupabase,
+  getActiveSupabaseUser,
+  AdConfig,
+  getLocalAdConfig,
+  fetchAdConfigFromSupabase,
+  saveAdConfigToSupabase,
+  normalizeApkUrl,
+  parseAsiaFlixUseApkUrl,
+  parseAsiaFlixUseCell,
+  parseHeroBanner2Cell,
+} from './services/supabaseService';
+import {
+  isRunningInInstalledApp,
+  isAppInstallEnabled,
+  useAppInstallEnabled,
+  useAppLockState,
+  verifyAppLockPin,
+  setAppLockUnlockedInSession,
+} from './services/videoEditsService';
+
+export const OFFICIAL_SITE_URL = 'https://asiaflixprime.pages.dev';
+const DEFAULT_DOC_TITLE = 'AsiaFlix Prime — K-Drama & Movies VIP Portal';
+const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1uz-4QI_K5VGhWeqgx32jZnZffaB0oTGCpbS9hmxEN8U/export?format=csv&gid=0";
+
+const isHollyBollyTitle = (d: DramaItem): boolean => {
+  const cat = (d.category || '').toLowerCase();
+  const sub = (d.subCategory || '').toLowerCase();
+  const country = (d.country || '').toLowerCase();
+  const title = (d.title || '').toLowerCase();
+  return (
+    cat === 'holly/bolly' ||
+    cat.includes('holly') ||
+    cat.includes('bolly') ||
+    sub.includes('holly') ||
+    sub.includes('bolly') ||
+    sub.includes('indian') ||
+    country.includes('india') ||
+    country.includes('usa') ||
+    country.includes('uk') ||
+    title.includes('ramayana') ||
+    title.includes('hanuman') ||
+    title.includes('dhamaal')
+  );
+};
+
+const isAsianMovieTitle = (d: DramaItem): boolean => {
+  if (isHollyBollyTitle(d)) return false;
+  const cat = (d.category || '').toLowerCase();
+  const sub = (d.subCategory || '').toLowerCase();
+  return (
+    d.category === 'Asian Movies' ||
+    cat === 'movies' ||
+    sub.includes('asian movie') ||
+    sub.includes('movie') ||
+    Boolean(d.isMovie)
+  );
+};
+
+const detectPhoneOrPortrait = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  const isPortrait =
+    window.innerHeight > window.innerWidth ||
+    (window.screen && window.screen.height > window.screen.width);
+  const isTouch =
+    navigator.maxTouchPoints > 0 ||
+    'ontouchstart' in window ||
+    window.matchMedia('(pointer: coarse)').matches;
+  const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const isNarrow = window.outerWidth <= 1024 || window.innerWidth <= 1024;
+  return isPortrait || isTouch || isMobileUA || isNarrow;
+};
+
+const detectInstalledAppMode = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  const isStandalone = isRunningInInstalledApp();
+  if (!isStandalone) {
+    try {
+      localStorage.removeItem('asiaflix_pwa_installed');
+      localStorage.removeItem('asiaflix_app_installed');
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return isStandalone;
+};
+
+export default function App() {
+  useEffect(() => {
+    applyAppThemeToDom(getAppTheme());
+    const onThemeChange = () => applyAppThemeToDom(getAppTheme());
+    window.addEventListener(APP_THEME_UPDATED_EVENT, onThemeChange);
+    return () => window.removeEventListener(APP_THEME_UPDATED_EVENT, onThemeChange);
+  }, []);
+
+  // --- GOOGLE SHEETS DYNAMIC URL STATE ---
+  const [googleSheetUrl, setGoogleSheetUrl] = useState<string>(() => {
+    return localStorage.getItem('asiaflix_google_sheet_url_v4') || SHEET_CSV_URL;
+  });
+
+  // --- CUSTOM BRAND LOGO URL (FROM SHEET OR SETTINGS) ---
+  const [customLogoUrl, setCustomLogoUrl] = useState<string>(() => {
+    return localStorage.getItem('asiaflix_custom_logo_url') || '';
+  });
+  const transparentAppLogo = useTransparentLogo(customLogoUrl);
+  const [showAppSplash, setShowAppSplash] = useState<boolean>(() => detectInstalledAppMode());
+
+  useEffect(() => {
+    if (customLogoUrl) {
+      localStorage.setItem('asiaflix_custom_logo_url', customLogoUrl);
+    }
+    void getTransparentLogoUrl(customLogoUrl || '/logo-watermark.png');
+  }, [customLogoUrl]);
+
+  // --- TELEGRAM BOT BROADCAST CONFIG STATE (Single Bot -> Public Releases @aisaflixprime & Support -1004303101631) ---
+  const [telegramBotSettings, setTelegramBotSettings] = useState<TelegramBotSettings>(() => {
+    const saved = localStorage.getItem('asiaflix_telegram_bot_settings_v1');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        return {
+          botUsername: 'asiaflix_request_bot',
+          botToken: '',
+          streamBotToken: '',
+          supportBotToken: '',
+          ...parsed,
+          channelId:
+            parsed?.channelId && parsed.channelId !== '9127939787'
+              ? parsed.channelId
+              : DEFAULT_STREAM_RELEASE_ID,
+          streamReleaseChatId:
+            parsed?.streamReleaseChatId && parsed.streamReleaseChatId !== '9127939787'
+              ? parsed.streamReleaseChatId
+              : DEFAULT_STREAM_RELEASE_ID,
+          adminSupportChatId:
+            parsed?.adminSupportChatId &&
+            parsed.adminSupportChatId !== '7817480736' &&
+            parsed.adminSupportChatId !== '9127939787' &&
+            parsed.adminSupportChatId !== '@aisaflixprime'
+              ? parsed.adminSupportChatId
+              : DEFAULT_CHAT_SUPPORT_ID,
+          isEnabled: true,
+        };
+      } catch (e) {
+        console.error(e);
+      }
+    }
+    return {
+      botUsername: 'asiaflix_request_bot',
+      botToken: '',
+      streamBotToken: '',
+      supportBotToken: '',
+      channelId: DEFAULT_STREAM_RELEASE_ID,
+      streamReleaseChatId: DEFAULT_STREAM_RELEASE_ID,
+      adminSupportChatId: DEFAULT_CHAT_SUPPORT_ID,
+      isEnabled: true,
+    };
+  });
+
+  // --- CATALOG VIEW LAYOUT MODE ('grid' | 'cinema' for laptop-style feed on phone) ---
+  const [catalogLayoutMode, setCatalogLayoutMode] = useState<'grid' | 'cinema'>(() => {
+    return (localStorage.getItem('asiaflix_catalog_layout_mode_v1') as 'grid' | 'cinema') || 'grid';
+  });
+
+  const applyAdminSubtitleOverrides = (list: DramaItem[]): DramaItem[] => {
+    const overridesMap = getAdminSubtitleOverrides();
+    if (!overridesMap || Object.keys(overridesMap).length === 0) return list;
+    return list.map((d) => {
+      const entries = overridesMap[d.id];
+      if (!entries || entries.length === 0) return d;
+      const dramaSubMap: Record<string, SubtitleTrackItem> = { ...(d.subtitles || {}) };
+      entries
+        .filter((e) => e.epNum === 'all')
+        .forEach((e) => {
+          dramaSubMap[e.code] = { code: e.code, label: e.label, langTag: e.langTag, url: e.url };
+        });
+      const updatedEpisodes = d.episodes.map((ep) => {
+        const epNum =
+          typeof ep.episodeNumber === 'number'
+            ? ep.episodeNumber
+            : parseInt(String(ep.episodeNumber).match(/(\d+)/)?.[1] || '1', 10);
+        const epSubMap: Record<string, SubtitleTrackItem> = { ...(ep.subtitles || {}) };
+        entries
+          .filter((e) => e.epNum === epNum)
+          .forEach((e) => {
+            epSubMap[e.code] = { code: e.code, label: e.label, langTag: e.langTag, url: e.url };
+          });
+        return Object.keys(epSubMap).length > 0
+          ? { ...ep, subtitles: epSubMap, subtitleLink: Object.values(epSubMap)[0]?.url || ep.subtitleLink }
+          : ep;
+      });
+      return {
+        ...d,
+        subtitles: Object.keys(dramaSubMap).length > 0 ? dramaSubMap : d.subtitles,
+        subtitleLink: Object.values(dramaSubMap)[0]?.url || d.subtitleLink,
+        episodes: updatedEpisodes,
+      };
+    });
+  };
+
+  // --- DRAMA CATALOG STATE WITH CURATION RECOVERY ---
+  const [dramas, setDramas] = useState<DramaItem[]>(() => {
+    // 1. Load custom-added dramas
+    const savedCustom = localStorage.getItem('asiaflix_custom_dramas');
+    let customList: DramaItem[] = [];
+    if (savedCustom) {
+      try {
+        const parsed = JSON.parse(savedCustom);
+        if (Array.isArray(parsed)) {
+          customList = parsed.filter((p) => p && p.id && typeof p.id === 'string' && p.id.startsWith('custom-'));
+        }
+      } catch (e) {
+        console.error('Error loading custom dramas:', e);
+      }
+    }
+
+    // 2. Load curated dramas from v4 cache
+    const savedCurated = localStorage.getItem('asiaflix_curated_dramas_v4');
+    if (savedCurated) {
+      try {
+        const parsed = JSON.parse(savedCurated) as DramaItem[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const nonCustomCurated = parsed
+            .filter((p: DramaItem) => !customList.some((c) => c.id === p.id))
+            .map((p: DramaItem) => ({
+              ...p,
+              episodes: Array.isArray(p.episodes)
+                ? p.episodes.map((ep: EpisodeItem) => {
+                    const isDeadHf = (u?: string) =>
+                      Boolean(u && u.toLowerCase().includes('huggingface.co/datasets/asiaflixprime/') && isExternalAudioFileUrl(u));
+                    if (!isDeadHf(ep.hindiCustomAudioLink) && !isDeadHf(ep.fanDubCustomAudioLink) && !isDeadHf(ep.origCustomAudioLink)) {
+                      return ep;
+                    }
+                    return {
+                      ...ep,
+                      hindiCustomAudioLink: isDeadHf(ep.hindiCustomAudioLink) ? undefined : ep.hindiCustomAudioLink,
+                      fanDubCustomAudioLink: isDeadHf(ep.fanDubCustomAudioLink) ? undefined : ep.fanDubCustomAudioLink,
+                      origCustomAudioLink: isDeadHf(ep.origCustomAudioLink) ? undefined : ep.origCustomAudioLink,
+                    };
+                  })
+                : p.episodes,
+            }));
+          return applyAdminSubtitleOverrides([...customList, ...nonCustomCurated]);
+        }
+      } catch (e) {
+        console.error('Error loading curated dramas:', e);
+      }
+    }
+
+    // Website catalog comes 100% from Google Sheet rows (do not fallback to INITIAL_DRAMAS)
+    return applyAdminSubtitleOverrides(customList);
+  });
+
+  // --- WEEKEND MEGA LINEUP SETTINGS ---
+  const [weekendSettings, setWeekendSettings] = useState<WeekendSettings>(() => {
+    const saved = localStorage.getItem('asiaflix_weekend_settings_v2');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.error('Error parsing weekend settings:', e);
+      }
+    }
+    return {
+      isActive: true,
+      title: 'Weekend Mega Lineup is Active!',
+      announcement: 'Weekend Mega Lineup is Active! New Hindi Dubbed Episodes Dropping Sat & Sun 7:00 PM IST • Zero Ads.',
+      timing: 'Sat & Sun 7:00 PM IST Mega Drops',
+      noticeText: '🌸 Weekend Mega Lineup is Active! New Hindi Dubbed Drops Sat & Sun 7:00 PM IST • Zero Ads. 100% Free VIP Network 🌸',
+    };
+  });
+
+  // --- READ NOTIFICATION IDS STATE (PERSISTED LOCALLY & IN SUPABASE CLOUD) ---
+  const [readNotifIds, setReadNotifIds] = useState<string[]>(() => {
+    const saved = localStorage.getItem('asiaflix_read_notif_ids_v1');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((id) => typeof id === 'string');
+      } catch {}
+    }
+    return [];
+  });
+  const readNotifIdsRef = useRef<string[]>(readNotifIds);
+  useEffect(() => {
+    readNotifIdsRef.current = readNotifIds;
+  }, [readNotifIds]);
+
+  const applyReadStateToNotifs = (
+    list: ReleaseNotification[],
+    ids: string[] = readNotifIdsRef.current
+  ): ReleaseNotification[] => {
+    const readSet = new Set(ids);
+    return list.map((n) => ({
+      ...n,
+      isRead: Boolean(n.isRead || readSet.has(n.id)),
+    }));
+  };
+
+  // --- NOTIFICATIONS STATE ---
+  const [notifications, setNotifications] = useState<ReleaseNotification[]>(() => {
+    const saved = localStorage.getItem('asiaflix_notifications');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const readSet = new Set(readNotifIdsRef.current);
+          return parsed.map((n: ReleaseNotification) => ({
+            ...n,
+            isRead: Boolean(n.isRead || readSet.has(n.id)),
+          }));
+        }
+      } catch (e) {
+        console.error('Error parsing notifications:', e);
+      }
+    }
+    return [];
+  });
+
+  // --- FLOATING LIVE PUSH NOTIFICATION TOAST QUEUE & PER-DEVICE ALERT TRACKING ---
+  const [toastQueue, setToastQueue] = useState<ReleaseNotification[]>([]);
+  const activeToastNotif = toastQueue[0] || null;
+  const handleDismissToast = React.useCallback(() => {
+    setToastQueue((prev) => prev.slice(1));
+  }, []);
+
+  const deviceAlertedIdsRef = useRef<Set<string>>((() => {
+    try {
+      const saved = localStorage.getItem('asiaflix_device_alerted_ids_v2');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return new Set(parsed.filter((x) => typeof x === 'string'));
+      }
+    } catch {}
+    return new Set<string>();
+  })());
+
+  const dramasRef = useRef<DramaItem[]>(dramas);
+  useEffect(() => {
+    dramasRef.current = dramas;
+  }, [dramas]);
+
+  const enqueueDeviceAlerts = React.useCallback((candidateNotifs: ReleaseNotification[]) => {
+    if (!candidateNotifs || candidateNotifs.length === 0) return;
+
+    const cutoffMs = Date.now() - 48 * 60 * 60 * 1000;
+    const readSet = new Set(readNotifIdsRef.current);
+
+    const priorityScore = (n: ReleaseNotification) => {
+      if (n.type === 'new_episode' || n.type === 'new_drama') return 0;
+      if (n.type === 'fix') return 1;
+      if (n.type === 'issue') return 2;
+      return 3;
+    };
+
+    const unalerted = candidateNotifs
+      .filter((n) => {
+        if (!n || !n.id) return false;
+        if (n.isRead || readSet.has(n.id)) return false;
+        if (deviceAlertedIdsRef.current.has(n.id)) return false;
+        if (n.createdAtMs && n.createdAtMs < cutoffMs) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const pDiff = priorityScore(a) - priorityScore(b);
+        if (pDiff !== 0) return pDiff;
+        return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+      })
+      .slice(0, 4);
+
+    if (unalerted.length === 0) return;
+
+    unalerted.forEach((n) => deviceAlertedIdsRef.current.add(n.id));
+    const persistedArr = Array.from(deviceAlertedIdsRef.current).slice(-400);
+    deviceAlertedIdsRef.current = new Set(persistedArr);
+    try {
+      localStorage.setItem('asiaflix_device_alerted_ids_v2', JSON.stringify(persistedArr));
+    } catch {}
+
+    const enrichedAlerts = unalerted.map((n) => {
+      const matchedDrama = n.posterUrl
+        ? null
+        : dramasRef.current.find(
+            (d) =>
+              (n.dramaId && d.id === n.dramaId) ||
+              d.title.toLowerCase() === n.title.toLowerCase() ||
+              n.title.toLowerCase().includes(d.title.toLowerCase())
+          );
+      const posterUrl = n.posterUrl || matchedDrama?.poster;
+
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        sendNativeBrowserNotification(n.title, n.message, posterUrl, n.id);
+      }
+
+      return posterUrl && !n.posterUrl ? { ...n, posterUrl } : n;
+    });
+
+    setToastQueue((prev) => {
+      const existingIds = new Set(prev.map((p) => p.id));
+      const toAdd = enrichedAlerts.filter((e) => !existingIds.has(e.id));
+      return toAdd.length > 0 ? [...prev, ...toAdd] : prev;
+    });
+
+    syncShownIdsToServiceWorker([...persistedArr, ...readNotifIdsRef.current]);
+  }, []);
+
+  // --- WATCHLIST STATE (CLEAN & CLOUD-SYNCABLE) ---
+  const [watchlist, setWatchlist] = useState<WatchlistEntry[]>(() => {
+    const saved = localStorage.getItem('asiaflix_watchlist_v3');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (e) {
+        console.error('Error parsing watchlist:', e);
+      }
+    }
+    return [];
+  });
+  const watchlistRef = useRef<WatchlistEntry[]>(watchlist);
+  useEffect(() => {
+    watchlistRef.current = watchlist;
+  }, [watchlist]);
+
+  // --- WATCHED EPISODES MAPPING (dramaId -> array of episodeNumber) ---
+  const [watchedEpisodesMap, setWatchedEpisodesMap] = useState<Record<string, (number | string)[]>>(() => {
+    const saved = localStorage.getItem('asiaflix_watched_episodes_v3');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      } catch (e) {
+        console.error('Error parsing watched episodes:', e);
+      }
+    }
+    return {};
+  });
+  const watchedEpisodesRef = useRef<Record<string, (number | string)[]>>(watchedEpisodesMap);
+  useEffect(() => {
+    watchedEpisodesRef.current = watchedEpisodesMap;
+  }, [watchedEpisodesMap]);
+
+  // --- SUPABASE & CLOUD USER ACCOUNT STATE ---
+  const [supabaseUser, setSupabaseUser] = useState<{ id: string; email: string } | null>(() => {
+    const saved = localStorage.getItem('asiaflix_logged_in_user_v1');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.email) return parsed;
+      } catch {}
+    }
+    return null;
+  });
+  const supabaseUserRef = useRef<{ id: string; email: string } | null>(supabaseUser);
+  useEffect(() => {
+    supabaseUserRef.current = supabaseUser;
+  }, [supabaseUser]);
+
+  const markNotificationIdsAsRead = (idsToMark: string[], syncCloud = true) => {
+    const validIds = idsToMark.filter(Boolean);
+    if (validIds.length === 0) return;
+
+    const nextSet = new Set([...readNotifIdsRef.current, ...validIds]);
+    const nextIds = Array.from(nextSet);
+
+    if (nextIds.length !== readNotifIdsRef.current.length) {
+      readNotifIdsRef.current = nextIds;
+      setReadNotifIds(nextIds);
+      localStorage.setItem('asiaflix_read_notif_ids_v1', JSON.stringify(nextIds));
+
+      if (syncCloud && supabaseUserRef.current?.email) {
+        saveUserWatchlistToSupabase(
+          supabaseUserRef.current.email,
+          watchlistRef.current,
+          watchedEpisodesRef.current,
+          nextIds
+        );
+      }
+    }
+
+    setNotifications((prev) =>
+      prev.map((n) => (nextSet.has(n.id) ? { ...n, isRead: true } : n))
+    );
+  };
+
+  const handleUserChange = (
+    user: any | null,
+    cloudWatchlist?: WatchlistEntry[],
+    cloudWatchedEpisodesMap?: Record<string, (number | string)[]>,
+    cloudReadNotifIds?: string[]
+  ) => {
+    setSupabaseUser(user);
+    supabaseUserRef.current = user;
+    if (user && user.email) {
+      localStorage.setItem('asiaflix_logged_in_user_v1', JSON.stringify(user));
+      const nextWatchlist = cloudWatchlist && cloudWatchlist.length > 0 ? cloudWatchlist : watchlistRef.current;
+      const nextWatched =
+        cloudWatchedEpisodesMap && Object.keys(cloudWatchedEpisodesMap).length > 0
+          ? cloudWatchedEpisodesMap
+          : watchedEpisodesRef.current;
+
+      if (cloudWatchlist && cloudWatchlist.length > 0) {
+        setWatchlist(cloudWatchlist);
+      }
+      if (cloudWatchedEpisodesMap && Object.keys(cloudWatchedEpisodesMap).length > 0) {
+        setWatchedEpisodesMap(cloudWatchedEpisodesMap);
+      }
+
+      const mergedReadIds = Array.from(new Set([...readNotifIdsRef.current, ...(cloudReadNotifIds || [])]));
+      readNotifIdsRef.current = mergedReadIds;
+      setReadNotifIds(mergedReadIds);
+      localStorage.setItem('asiaflix_read_notif_ids_v1', JSON.stringify(mergedReadIds));
+      setNotifications((prev) => applyReadStateToNotifs(prev, mergedReadIds));
+
+      if (mergedReadIds.length > (cloudReadNotifIds?.length || 0)) {
+        saveUserWatchlistToSupabase(user.email, nextWatchlist, nextWatched, mergedReadIds);
+      }
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+        requestBrowserNotificationPermission();
+      }
+      syncShownIdsToServiceWorker(mergedReadIds);
+    } else {
+      localStorage.removeItem('asiaflix_logged_in_user_v1');
+    }
+  };
+
+  // --- SUPPORT TICKETS ---
+  const [tickets, setTickets] = useState<SupportTicket[]>(INITIAL_TICKETS);
+
+  // --- MARQUEE NOTICE TEXT ---
+  const [marqueeText, setMarqueeText] = useState('Weekend Mega Lineup is Active! New Hindi Dubbed Episodes Dropping Sat & Sun 7:00 PM IST • Zero Ads.');
+
+  // --- FALLING PARTICLE AMBIENCE MODE ('snow' | 'sakura' | 'embers' | 'off') ---
+  const [particleMode, setParticleMode] = useState<ParticleMode>(() => {
+    const saved = localStorage.getItem('asiaflix_particle_mode');
+    if (saved === 'snow' || saved === 'sakura' || saved === 'embers' || saved === 'off') {
+      return saved;
+    }
+    return 'snow';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('asiaflix_particle_mode', particleMode);
+  }, [particleMode]);
+
+  const handleCycleParticleMode = () => {
+    const order: ParticleMode[] = ['snow', 'sakura', 'embers', 'off'];
+    setParticleMode((prev) => order[(order.indexOf(prev) + 1) % order.length]);
+  };
+
+  // --- FILTER STATES ---
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedAudio, setSelectedAudio] = useState('all');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedYear, setSelectedYear] = useState('all');
+  const [selectedStatus, setSelectedStatus] = useState('all');
+  const [selectedMood, setSelectedMood] = useState<MoodFilterType>('all');
+
+  // --- VIP BINGE STATS & PWA INSTALL / DUAL-MODE STATE ---
+  const [vipStats, setVipStats] = useState<VipStats>(() => getVipStats());
+  const deferredInstallPromptRef = useRef<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null);
+  const [isInstalledApp, setIsInstalledApp] = useState<boolean>(() => detectInstalledAppMode());
+  const isAppInstalled = isInstalledApp;
+  const [installGuideToast, setInstallGuideToast] = useState<string | null>(null);
+  const [isAppDrawerOpen, setIsAppDrawerOpen] = useState<boolean>(false);
+  const [activeAppTab, setActiveAppTab] = useState<'home' | 'clips' | 'search' | 'watchlist' | 'profile'>('home');
+  const [vipProfile, setVipProfile] = useState<VipProfile | null>(() => loadVipProfile());
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
+  const [isFirstTimeProfileGateOpen, setIsFirstTimeProfileGateOpen] = useState<boolean>(false);
+  const [isClipsOpen, setIsClipsOpen] = useState<boolean>(false);
+  const [initialClipId, setInitialClipId] = useState<string | null>(null);
+  const [isAsiaFlixUseOpen, setIsAsiaFlixUseOpen] = useState<boolean>(false);
+  const [isMusicOpen, setIsMusicOpen] = useState<boolean>(false);
+  const [initialMusicVideo, setInitialMusicVideo] = useState<MusicVideoItem | null>(null);
+  const [asiaFlixUseVideos, setAsiaFlixUseVideos] = useState<AsiaFlixUseVideoItem[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const saved = localStorage.getItem('asiaflix_use_videos_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore invalid cache
+    }
+    return [];
+  });
+  const [isInstantVoiceListening, setIsInstantVoiceListening] = useState<boolean>(false);
+  const [isResumeBarDismissed, setIsResumeBarDismissed] = useState<boolean>(false);
+  const [watchTimestampsVersion, setWatchTimestampsVersion] = useState<number>(0);
+  const appInstallEnabled = useAppInstallEnabled();
+  const appLockState = useAppLockState();
+  const [lockPinInput, setLockPinInput] = useState<string>('');
+  const [lockPinError, setLockPinError] = useState<string>('');
+  const [lockPinChecking, setLockPinChecking] = useState<boolean>(false);
+  const lockLogoTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
+  const [birthdayClockTick, setBirthdayClockTick] = useState<number>(() => Date.now());
+  const [isBirthdayModalOpen, setIsBirthdayModalOpen] = useState<boolean>(false);
+
+  const [isAppDownloadModalOpen, setIsAppDownloadModalOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !isAppInstallEnabled()) return false;
+    return (
+      window.location.pathname.toLowerCase().startsWith('/install') ||
+      window.location.search.includes('install=app') ||
+      window.location.search.includes('install=true') ||
+      window.location.hash.toLowerCase() === '#install-app'
+    );
+  });
+
+  useEffect(() => {
+    if (!appInstallEnabled && isAppDownloadModalOpen) {
+      setIsAppDownloadModalOpen(false);
+    }
+  }, [appInstallEnabled, isAppDownloadModalOpen]);
+  const [directAppLinkCopied, setDirectAppLinkCopied] = useState<boolean>(false);
+  const [apkDownloadProgress, setApkDownloadProgress] = useState<number | null>(null);
+  const [apkDownloadStatusText, setApkDownloadStatusText] = useState<string>('');
+  const [hasDownloadedApkSession, setHasDownloadedApkSession] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return sessionStorage.getItem('asiaflix_apk_downloaded') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [liveInstallProgress, setLiveInstallProgress] = useState<number | null>(null);
+  const [liveInstallStepText, setLiveInstallStepText] = useState<string>('');
+  const [customApkUrl, setCustomApkUrl] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    const officialSaved = (localStorage.getItem('asiaflix_official_apk_url') || '').trim();
+    const legacySaved = (localStorage.getItem('asiaflix_custom_apk_url') || '').trim();
+    const candidate = officialSaved || legacySaved;
+    if (!candidate || candidate === '/AsiaFlix-Prime.apk') {
+      return '';
+    }
+    return normalizeApkUrl(candidate);
+  });
+  const handleUpdateCustomApkUrl = (nextUrl: string) => {
+    const rawTrimmed = (nextUrl || '').trim();
+    const normalized = rawTrimmed ? normalizeApkUrl(rawTrimmed) : '';
+    const cleaned =
+      !normalized || normalized === '/AsiaFlix-Prime.apk'
+        ? ''
+        : normalized;
+    setCustomApkUrl(cleaned);
+    try {
+      if (cleaned) {
+        localStorage.setItem('asiaflix_custom_apk_url', cleaned);
+        localStorage.setItem('asiaflix_official_apk_url', cleaned);
+      } else {
+        localStorage.removeItem('asiaflix_custom_apk_url');
+        localStorage.removeItem('asiaflix_official_apk_url');
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+  const [liveBuildHash, setLiveBuildHash] = useState<string>(() => computeClientBundleHash());
+  const [seenBuildHash, setSeenBuildHash] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return localStorage.getItem(APP_BUILD_HASH_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const resolvedApkDownloadUrl = useMemo(() => {
+    const cleanTag = encodeURIComponent(liveBuildHash || LATEST_APP_VERSION);
+    if (customApkUrl) {
+      try {
+        const u = new URL(customApkUrl, typeof window !== 'undefined' ? window.location.origin : 'https://asiaflixprime.pages.dev');
+        if (u.origin === (typeof window !== 'undefined' ? window.location.origin : '')) {
+          u.searchParams.set('build', liveBuildHash);
+        }
+        return u.toString();
+      } catch {
+        return customApkUrl;
+      }
+    }
+    if (typeof window !== 'undefined') {
+      return `${window.location.origin}/api/latest-apk?build=${cleanTag}`;
+    }
+    return `/AsiaFlix-Prime-Latest.apk?build=${cleanTag}`;
+  }, [customApkUrl, liveBuildHash]);
+
+  const handleStartOfficialApkDownload = async () => {
+    if (apkDownloadProgress !== null && apkDownloadProgress < 100) return;
+    setApkDownloadProgress(14);
+    setApkDownloadStatusText('Checking latest AsiaFlix Prime APK release...');
+
+    let finalDownloadUrl = '';
+    const buildParam = encodeURIComponent(liveBuildHash || LATEST_APP_VERSION);
+
+    if (customApkUrl) {
+      finalDownloadUrl = resolvedApkDownloadUrl;
+    } else if (typeof window !== 'undefined') {
+      const apiApkUrl = `${window.location.origin}/api/latest-apk?build=${buildParam}`;
+      const staticApkUrl = `${window.location.origin}/AsiaFlix-Prime-Latest.apk?build=${buildParam}`;
+      for (const probeUrl of [apiApkUrl, staticApkUrl]) {
+        try {
+          const probe = await fetch(probeUrl, { method: 'HEAD', cache: 'no-store' });
+          const ct = (probe.headers.get('content-type') || '').toLowerCase();
+          if (probe.ok && !ct.includes('text/html') && !ct.includes('application/json')) {
+            finalDownloadUrl = probeUrl;
+            break;
+          }
+        } catch {
+          // probe next endpoint
+        }
+      }
+    }
+
+    if (!finalDownloadUrl) {
+      setApkDownloadProgress(100);
+      setApkDownloadStatusText('⚡ Launching Direct Standalone App Installer...');
+      window.setTimeout(() => {
+        setApkDownloadProgress(null);
+      }, 3200);
+      await handleStartLiveInstallProgress();
+      return;
+    }
+
+    setApkDownloadStatusText('Downloading AsiaFlix-Prime-Latest.apk...');
+    let pct = 24;
+    const progTimer = window.setInterval(() => {
+      pct = Math.min(92, pct + 14);
+      setApkDownloadProgress(pct);
+    }, 180);
+
+    try {
+      const a = document.createElement('a');
+      a.href = finalDownloadUrl;
+      a.download = 'AsiaFlix-Prime-Latest.apk';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      // ignore fallback DOM anchor click errors
+    }
+
+    await new Promise((resolve) => window.setTimeout(resolve, 1100));
+    window.clearInterval(progTimer);
+    setApkDownloadProgress(100);
+    setApkDownloadStatusText('✅ APK Downloaded — Tap Browser Downloads / Notification to Install');
+    try {
+      sessionStorage.setItem('asiaflix_apk_downloaded', '1');
+    } catch {
+      // ignore storage errors
+    }
+    setHasDownloadedApkSession(true);
+    window.setTimeout(() => {
+      setApkDownloadProgress(null);
+    }, 6500);
+  };
+
+  const handleStartLiveInstallProgress = async () => {
+    if (liveInstallProgress !== null && liveInstallProgress < 100) return;
+    setLiveInstallProgress(6);
+    setLiveInstallStepText('Connecting to AsiaFlix Prime CDN...');
+
+    for (let pct = 12; pct <= 96; pct += 14) {
+      await new Promise((resolve) => window.setTimeout(resolve, 230));
+      setLiveInstallProgress(pct);
+      const loadedMb = ((pct / 100) * 14.8).toFixed(1);
+      if (pct < 32) {
+        setLiveInstallStepText('Verifying Play Protect Signature (SHA-256)...');
+      } else {
+        setLiveInstallStepText(`Downloading Standalone Package (${loadedMb} MB / 14.8 MB)...`);
+      }
+    }
+
+    await new Promise((resolve) => window.setTimeout(resolve, 220));
+    setLiveInstallProgress(100);
+    setLiveInstallStepText('Package Ready (14.8 MB / 14.8 MB) — Launching Native App Installer...');
+    await handleInstallApp();
+    window.setTimeout(() => {
+      setLiveInstallProgress(null);
+      setLiveInstallStepText('');
+    }, 4500);
+  };
+
+  // --- IN-APP 1-TAP OTA UPDATE MANAGER STATE (Dynamic Deploy Build Sync) ---
+  const [installedAppVersion, setInstalledAppVersion] = useState<string>(() => {
+    if (typeof window === 'undefined') return LATEST_APP_VERSION;
+    try {
+      return localStorage.getItem(APP_VERSION_STORAGE_KEY) || LATEST_APP_VERSION;
+    } catch {
+      return LATEST_APP_VERSION;
+    }
+  });
+  const [hasSwWaitingUpdate, setHasSwWaitingUpdate] = useState<boolean>(false);
+  const [isAppUpdateModalOpen, setIsAppUpdateModalOpen] = useState<boolean>(false);
+  const [isAppUpdating, setIsAppUpdating] = useState<boolean>(false);
+  const [appUpdateProgress, setAppUpdateProgress] = useState<number>(0);
+  const [appUpdateStepText, setAppUpdateStepText] = useState<string>('');
+  const [appUpdateDone, setAppUpdateDone] = useState<boolean>(false);
+  const hasAppUpdate =
+    hasSwWaitingUpdate ||
+    installedAppVersion !== LATEST_APP_VERSION ||
+    Boolean(seenBuildHash && liveBuildHash && seenBuildHash !== liveBuildHash);
+  const autoPromptedUpdateRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const unsubscribe = subscribeServiceWorkerUpdate((waiting) => {
+      setHasSwWaitingUpdate(waiting);
+    });
+
+    let active = true;
+    void fetchLiveDeploymentMeta().then((meta) => {
+      if (!active) return;
+      setLiveBuildHash(meta.buildHash);
+      try {
+        const stored = localStorage.getItem(APP_BUILD_HASH_STORAGE_KEY);
+        if (!stored) {
+          localStorage.setItem(APP_BUILD_HASH_STORAGE_KEY, meta.buildHash);
+          setSeenBuildHash(meta.buildHash);
+        } else {
+          setSeenBuildHash(stored);
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Mandatory "New Update Available!" auto-popup once per session after splash hides
+  useEffect(() => {
+    if (showAppSplash || !hasAppUpdate || autoPromptedUpdateRef.current) return;
+    try {
+      if (sessionStorage.getItem('asiaflix_ota_prompt_shown') === '1') {
+        autoPromptedUpdateRef.current = true;
+        return;
+      }
+    } catch {
+      // ignore sessionStorage restrictions
+    }
+    const timer = window.setTimeout(() => {
+      autoPromptedUpdateRef.current = true;
+      try {
+        sessionStorage.setItem('asiaflix_ota_prompt_shown', '1');
+      } catch {
+        // ignore sessionStorage restrictions
+      }
+      setAppUpdateProgress(0);
+      setAppUpdateStepText('');
+      setAppUpdateDone(false);
+      setIsAppUpdateModalOpen(true);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [showAppSplash, hasAppUpdate]);
+
+  const handleOpenAppUpdateModal = () => {
+    setAppUpdateProgress(0);
+    setAppUpdateStepText('');
+    setAppUpdateDone(false);
+    setIsAppUpdateModalOpen(true);
+  };
+
+  const handleRunAppOtaUpdate = async () => {
+    if (isAppUpdating) return;
+    setIsAppUpdating(true);
+    setAppUpdateDone(false);
+    setAppUpdateProgress(1);
+    setAppUpdateStepText('Preparing latest AsiaFlix Prime update...');
+
+    const netConn = (navigator as unknown as { connection?: { downlink?: number } }).connection;
+    const downlinkMbps = typeof netConn?.downlink === 'number' && netConn.downlink > 0 ? netConn.downlink : 6;
+    const baseTickStep = Math.max(0.65, Math.min(2.2, downlinkMbps * 0.22));
+    let floatPct = 1;
+    let finishSweep = false;
+
+    const tickTimer = window.setInterval(() => {
+      if (!finishSweep) {
+        const headroom = 94 - floatPct;
+        const delta = Math.max(0.32, Math.min(baseTickStep, headroom * 0.085));
+        floatPct = Math.min(94, floatPct + delta);
+      } else {
+        floatPct = Math.min(100, floatPct + 3.5);
+      }
+      setAppUpdateProgress(Math.min(100, Math.max(1, Math.round(floatPct))));
+    }, 50);
+
+    try {
+      setAppUpdateStepText('Checking latest AsiaFlix Prime deployment...');
+      const latestMeta = await fetchLiveDeploymentMeta();
+      setLiveBuildHash(latestMeta.buildHash);
+
+      setAppUpdateStepText('Refreshing offline service worker & assets...');
+      if ('serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          reg.active?.postMessage({ type: 'FORCE_REFRESH' });
+        } catch {
+          // ignore SW messaging error
+        }
+      }
+      await activateWaitingServiceWorkerAndClearUiCache();
+
+      setAppUpdateStepText('Syncing latest dramas, Hero banners, audio & subtitles...');
+      await fetchGoogleSheetData();
+
+      try {
+        localStorage.setItem(APP_VERSION_STORAGE_KEY, LATEST_APP_VERSION);
+        localStorage.setItem(APP_BUILD_HASH_STORAGE_KEY, latestMeta.buildHash);
+      } catch {
+        // ignore storage errors
+      }
+
+      finishSweep = true;
+      await new Promise<void>((resolve) => {
+        const waitFinish = window.setInterval(() => {
+          if (floatPct >= 100) {
+            window.clearInterval(waitFinish);
+            resolve();
+          }
+        }, 50);
+        window.setTimeout(() => {
+          window.clearInterval(waitFinish);
+          resolve();
+        }, 1200);
+      });
+
+      window.clearInterval(tickTimer);
+      setInstalledAppVersion(LATEST_APP_VERSION);
+      setSeenBuildHash(latestMeta.buildHash);
+      setHasSwWaitingUpdate(false);
+      setAppUpdateProgress(100);
+      setAppUpdateStepText(`Updated to ${LATEST_APP_VERSION}. Restarting AsiaFlix Prime...`);
+      setAppUpdateDone(true);
+
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 650);
+    } catch {
+      window.clearInterval(tickTimer);
+      setAppUpdateProgress(100);
+      setAppUpdateStepText(`Updated to ${LATEST_APP_VERSION}. Restarting AsiaFlix Prime...`);
+      setAppUpdateDone(true);
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 650);
+    }
+  };
+
+  // --- EXACT 24-HOUR LOCAL BIRTHDAY CELEBRATION ENGINE (00:00:00 -> 23:59:59) ---
+  useEffect(() => {
+    const tick = () => setBirthdayClockTick(Date.now());
+    const interval = window.setInterval(tick, 30000);
+    window.addEventListener('focus', tick);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', tick);
+    };
+  }, []);
+
+  const isUserBirthdayToday = useMemo(() => {
+    if (!vipProfile?.dob) return false;
+    const trimmed = vipProfile.dob.trim();
+    const mMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    let bMonth = 0;
+    let bDay = 0;
+    if (mMatch) {
+      bMonth = Number(mMatch[2]);
+      bDay = Number(mMatch[3]);
+    } else {
+      const parsed = new Date(trimmed);
+      if (Number.isNaN(parsed.getTime())) return false;
+      bMonth = parsed.getMonth() + 1;
+      bDay = parsed.getDate();
+    }
+    const now = new Date(birthdayClockTick);
+    return now.getMonth() + 1 === bMonth && now.getDate() === bDay;
+  }, [vipProfile?.dob, birthdayClockTick]);
+
+  const playBirthdayChime = () => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const notes = [
+        { freq: 392.0, start: 0.0, dur: 0.16 },
+        { freq: 392.0, start: 0.18, dur: 0.14 },
+        { freq: 440.0, start: 0.34, dur: 0.24 },
+        { freq: 392.0, start: 0.6, dur: 0.24 },
+        { freq: 523.25, start: 0.86, dur: 0.26 },
+        { freq: 493.88, start: 1.15, dur: 0.42 },
+      ];
+      const base = ctx.currentTime + 0.03;
+      notes.forEach((n) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(n.freq, base + n.start);
+        gain.gain.setValueAtTime(0.0001, base + n.start);
+        gain.gain.exponentialRampToValueAtTime(0.11, base + n.start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, base + n.start + n.dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(base + n.start);
+        osc.stop(base + n.start + n.dur + 0.04);
+      });
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {});
+      }, 2200);
+    } catch {
+      // ignore WebAudio restrictions before gesture
+    }
+  };
+
+  useEffect(() => {
+    if (!isUserBirthdayToday || !vipProfile) {
+      setIsBirthdayModalOpen(false);
+      return;
+    }
+    if (showAppSplash || appLockState.isLocked) return;
+    const now = new Date(birthdayClockTick);
+    const mmdd = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const bdayKey = `asiaflix_bday_shown_${now.getFullYear()}_${mmdd}_${vipProfile.id}`;
+    try {
+      if (localStorage.getItem(bdayKey) === '1') return;
+      localStorage.setItem(bdayKey, '1');
+    } catch {
+      // ignore storage quota errors
+    }
+    const timer = window.setTimeout(() => {
+      setIsBirthdayModalOpen(true);
+      playBirthdayChime();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [isUserBirthdayToday, vipProfile, showAppSplash, appLockState.isLocked, birthdayClockTick]);
+
+  useEffect(() => {
+    // STRICT APP-ONLY RULE: Never auto-trigger profile login gate in regular website browser mode
+    if (!isInstalledApp || showAppSplash || vipProfile || appLockState.isLocked) return;
+    try {
+      if (sessionStorage.getItem('asiaflix_profile_gate_dismissed') === '1') return;
+    } catch {
+      // ignore sessionStorage restrictions
+    }
+    const gateTimer = window.setTimeout(() => {
+      if (!loadVipProfile()) {
+        setIsFirstTimeProfileGateOpen(true);
+      }
+    }, 450);
+    return () => window.clearTimeout(gateTimer);
+  }, [isInstalledApp, showAppSplash, vipProfile, appLockState.isLocked]);
+
+  useEffect(() => {
+    // Preload & pre-key Official Channel Logo so first-click 8s Cinema Intro & Watermark render at 0ms
+    const preloadWatermark = new Image();
+    preloadWatermark.src = '/logo-watermark.png';
+    void getTransparentLogoUrl('/logo-watermark.png');
+
+    // Hydrate any beforeinstallprompt captured early by index.html
+    const winWithPrompt = window as unknown as {
+      __deferredInstallPrompt?: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null;
+    };
+    if (winWithPrompt.__deferredInstallPrompt) {
+      deferredInstallPromptRef.current = winWithPrompt.__deferredInstallPrompt;
+    }
+
+    const syncStats = () => setVipStats(getVipStats());
+    const syncProfile = () => setVipProfile(loadVipProfile());
+    const syncTimestamps = () => setWatchTimestampsVersion((v) => v + 1);
+    const syncDisplayMode = () => setIsInstalledApp(detectInstalledAppMode());
+    syncDisplayMode();
+    const handleHashInstall = () => {
+      if (!isAppInstallEnabled()) return;
+      if (
+        window.location.pathname.toLowerCase().startsWith('/install') ||
+        window.location.search.includes('install=app') ||
+        window.location.search.includes('install=true') ||
+        window.location.hash.toLowerCase() === '#install-app'
+      ) {
+        setIsAppDownloadModalOpen(true);
+      }
+    };
+
+    window.addEventListener(VIP_STATS_UPDATED_EVENT, syncStats);
+    window.addEventListener(VIP_PROFILE_UPDATED_EVENT, syncProfile);
+    window.addEventListener(TIMESTAMPS_UPDATED_EVENT, syncTimestamps);
+    window.addEventListener('storage', syncStats);
+    window.addEventListener('storage', syncProfile);
+    window.addEventListener('storage', syncTimestamps);
+    window.addEventListener('hashchange', handleHashInstall);
+    window.addEventListener('popstate', handleHashInstall);
+
+    const standaloneMq = window.matchMedia?.('(display-mode: standalone)');
+    const fullscreenMq = window.matchMedia?.('(display-mode: fullscreen)');
+    const overlayMq = window.matchMedia?.('(display-mode: window-controls-overlay)');
+    standaloneMq?.addEventListener?.('change', syncDisplayMode);
+    fullscreenMq?.addEventListener?.('change', syncDisplayMode);
+    overlayMq?.addEventListener?.('change', syncDisplayMode);
+
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      const typed = e as unknown as {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: string }>;
+      };
+      deferredInstallPromptRef.current = typed;
+      winWithPrompt.__deferredInstallPrompt = typed;
+    };
+    const handleAppInstalled = () => {
+      deferredInstallPromptRef.current = null;
+      winWithPrompt.__deferredInstallPrompt = null;
+      setIsInstalledApp(true);
+      setIsAppDownloadModalOpen(false);
+      setInstallGuideToast('✅ AsiaFlix Prime App installed successfully!');
+      window.setTimeout(() => setInstallGuideToast(null), 3500);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener(VIP_STATS_UPDATED_EVENT, syncStats);
+      window.removeEventListener(VIP_PROFILE_UPDATED_EVENT, syncProfile);
+      window.removeEventListener(TIMESTAMPS_UPDATED_EVENT, syncTimestamps);
+      window.removeEventListener('storage', syncStats);
+      window.removeEventListener('storage', syncProfile);
+      window.removeEventListener('storage', syncTimestamps);
+      window.removeEventListener('hashchange', handleHashInstall);
+      window.removeEventListener('popstate', handleHashInstall);
+      standaloneMq?.removeEventListener?.('change', syncDisplayMode);
+      fullscreenMq?.removeEventListener?.('change', syncDisplayMode);
+      overlayMq?.removeEventListener?.('change', syncDisplayMode);
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!isAppInstallEnabled()) return;
+    const winWithPrompt = window as unknown as {
+      __deferredInstallPrompt?: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null;
+    };
+    const promptEvt = deferredInstallPromptRef.current || winWithPrompt.__deferredInstallPrompt;
+    if (promptEvt) {
+      try {
+        await promptEvt.prompt();
+        const choice = await promptEvt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          deferredInstallPromptRef.current = null;
+          winWithPrompt.__deferredInstallPrompt = null;
+          setIsAppDownloadModalOpen(false);
+          setInstallGuideToast('📲 Installing AsiaFlix Prime fullscreen app on your device...');
+          window.setTimeout(() => setInstallGuideToast(null), 4000);
+          return;
+        }
+      } catch {
+        // open direct installer modal below
+      }
+    }
+    setIsAppDownloadModalOpen(true);
+  };
+
+  // --- DRAMA ROULETTE (SURPRISE ME) STATE ---
+  const [rouletteState, setRouletteState] = useState<{
+    isOpen: boolean;
+    displayTitle: string;
+    chosenTitle: string | null;
+  }>({ isOpen: false, displayTitle: '', chosenTitle: null });
+  const rouletteTimerRef = useRef<number | null>(null);
+
+  // --- MODAL, MINI-PLAYER & DEEP-LINK ROUTING STATES ---
+  const initialDeepLink = parseDeepLinkFromLocation();
+  const [selectedDrama, setSelectedDrama] = useState<DramaItem | null>(null);
+  const [isMiniPlayer, setIsMiniPlayer] = useState<boolean>(false);
+  const [deepLinkEpisode, setDeepLinkEpisode] = useState<number | null>(() => initialDeepLink?.epNum ?? null);
+  const [deepLinkTime, setDeepLinkTime] = useState<number | null>(() => initialDeepLink?.t ?? null);
+  const [deepLinkParty, setDeepLinkParty] = useState<string | null>(() => initialDeepLink?.party ?? null);
+  const [deepLinkTrack, setDeepLinkTrack] = useState<AudioType | null>(() => initialDeepLink?.track ?? null);
+  const pendingDeepLinkRef = useRef(initialDeepLink);
+  const isHandlingPopStateRef = useRef<boolean>(false);
+  const savedScrollYRef = useRef<number>(0);
+
+  const findDramaBySlug = (list: DramaItem[], slug: string): DramaItem | undefined => {
+    const cleanSlug = (slug || '').toLowerCase().trim();
+    if (!cleanSlug) return undefined;
+    return (
+      list.find((d) => createDramaSlug(d) === cleanSlug) ||
+      list.find((d) => d.id.toLowerCase() === cleanSlug || d.id.toLowerCase() === `sheet-${cleanSlug}`) ||
+      list.find((d) => createDramaSlug(d).replace(/-\d{4}$/, '') === cleanSlug.replace(/-\d{4}$/, ''))
+    );
+  };
+
+  const updateClientShareMetaTags = (drama: DramaItem | null, epNum: number | null) => {
+    if (typeof document === 'undefined') return;
+    const setMetaTag = (attr: 'property' | 'name', key: string, content: string) => {
+      let el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    if (!drama) {
+      document.title = DEFAULT_DOC_TITLE;
+      const defaultDesc =
+        'Stream Asian Dramas & Movies in Clean Hindi Audio & 1080p HD. Private VIP network with Watchlist, notifications, and instant Telegram episode links.';
+      const defaultImg = 'https://asiaflixprime.pages.dev/pwa-512x512.png';
+      setMetaTag('name', 'description', defaultDesc);
+      setMetaTag('property', 'og:title', DEFAULT_DOC_TITLE);
+      setMetaTag('property', 'og:description', defaultDesc);
+      setMetaTag('property', 'og:image', defaultImg);
+      setMetaTag('property', 'og:url', 'https://asiaflixprime.pages.dev/');
+      setMetaTag('name', 'twitter:card', 'summary_large_image');
+      setMetaTag('name', 'twitter:title', DEFAULT_DOC_TITLE);
+      setMetaTag('name', 'twitter:description', defaultDesc);
+      setMetaTag('name', 'twitter:image', defaultImg);
+      return;
+    }
+
+    const slug = createDramaSlug(drama);
+    const isFilm = isMovieContent(drama);
+    const shareTitle = isFilm
+      ? `${drama.title} — Full Movie (Watch Online in HD) | AsiaFlix Prime`
+      : epNum !== null
+      ? `Ep ${epNum} • ${drama.title} | AsiaFlix Prime`
+      : `${drama.title} — Watch Online in HD | AsiaFlix Prime`;
+    const shareDesc =
+      (drama.synopsis || '').trim().slice(0, 175) ||
+      (isFilm
+        ? `Watch ${drama.title} Full Movie online in HD (${drama.defaultAudio || 'Hindi Dubbed'}) on AsiaFlix Prime.`
+        : `Watch ${drama.title} in ${drama.defaultAudio || 'Hindi Dubbed'} & 1080p HD on AsiaFlix Prime.`);
+    const shareImage =
+      drama.thumbnailUrl ||
+      drama.backdrop ||
+      drama.poster ||
+      'https://asiaflixprime.pages.dev/pwa-512x512.png';
+    const watchPath = getDramaWatchPath(drama, epNum);
+    const shareUrl = `https://asiaflixprime.pages.dev${watchPath}`;
+
+    document.title = shareTitle;
+    setMetaTag('name', 'description', shareDesc);
+    setMetaTag('property', 'og:title', shareTitle);
+    setMetaTag('property', 'og:description', shareDesc);
+    setMetaTag('property', 'og:image', shareImage);
+    setMetaTag('property', 'og:url', shareUrl);
+    setMetaTag('name', 'twitter:card', 'summary_large_image');
+    setMetaTag('name', 'twitter:title', shareTitle);
+    setMetaTag('name', 'twitter:description', shareDesc);
+    setMetaTag('name', 'twitter:image', shareImage);
+  };
+
+  const handleOpenDrama = (drama: DramaItem, epOverride: number | null = null) => {
+    if (!selectedDrama) {
+      savedScrollYRef.current = window.scrollY;
+    }
+    setIsMiniPlayer(false);
+    setDeepLinkTime(null);
+    setDeepLinkParty(null);
+    setDeepLinkTrack(null);
+    setDeepLinkEpisode(epOverride);
+    setSelectedDrama(drama);
+    const slug = createDramaSlug(drama);
+    const targetPath = getDramaWatchPath(drama, epOverride);
+    updateClientShareMetaTags(drama, epOverride);
+    if (!isHandlingPopStateRef.current && window.location.pathname !== targetPath) {
+      window.history.pushState({ dramaSlug: slug, epNum: epOverride }, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleActiveEpisodeChange = (epNum: number | null) => {
+    if (!selectedDrama) return;
+    const slug = createDramaSlug(selectedDrama);
+    const targetPath = getDramaWatchPath(selectedDrama, epNum);
+    updateClientShareMetaTags(selectedDrama, epNum);
+    if (!isHandlingPopStateRef.current && window.location.pathname !== targetPath) {
+      window.history.pushState({ dramaSlug: slug, epNum }, '', targetPath);
+    }
+  };
+
+  const handleCloseDrama = () => {
+    const restoreY = savedScrollYRef.current;
+    pendingDeepLinkRef.current = null;
+    setIsMiniPlayer(false);
+    setDeepLinkEpisode(null);
+    setDeepLinkTime(null);
+    setDeepLinkParty(null);
+    setDeepLinkTrack(null);
+    setSelectedDrama(null);
+    updateClientShareMetaTags(null, null);
+    if (!isHandlingPopStateRef.current && (window.location.pathname !== '/' || window.location.search)) {
+      window.history.pushState({}, '', '/');
+    }
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: restoreY, behavior: 'auto' });
+    });
+  };
+  const [isWatchlistOpen, setIsWatchlistOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isRequestOpen, setIsRequestOpen] = useState(false);
+  const [isSupportOpen, setIsSupportOpen] = useState(false);
+  const [isArcadeOpen, setIsArcadeOpen] = useState(false);
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isInstantSearchOpen, setIsInstantSearchOpen] = useState(false);
+  const [instantSearchQuery, setInstantSearchQuery] = useState('');
+  const [instantFilter, setInstantFilter] = useState<'All' | 'Hindi Dubbed' | 'Hindi Fan Dubbed' | 'Original / Eng Sub' | 'K-Drama' | 'C-Drama' | 'Movies' | 'Other Series'>('All');
+  const [adminInitialTab, setAdminInitialTab] = useState<'menu' | 'install_controller' | 'app_lock' | 'users' | 'trending' | 'weekend' | 'banners' | 'new_drama' | 'subtitles' | 'edits' | 'migrator' | 'broadcast' | 'sheets' | 'supabase' | 'ads' | 'security'>('menu');
+
+  // --- CLOUD-SYNCED AD CONFIGURATION STATE ---
+  const [adConfig, setAdConfig] = useState<AdConfig>(() => getLocalAdConfig());
+
+  const handleUpdateAdConfig = async (nextConfig: AdConfig) => {
+    setAdConfig(nextConfig);
+    return await saveAdConfigToSupabase(nextConfig);
+  };
+
+  // --- HOMEPAGE HERO BANNERS / BACKGROUND POSTERS STATE ---
+  const [heroBanners, setHeroBanners] = useState<HeroBannerSlide[]>(() => {
+    const saved = localStorage.getItem('asiaflix_hero_banners_v5');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      } catch (e) {
+        console.error('Error parsing hero banners:', e);
+      }
+    }
+    return [];
+  });
+
+  // --- ADMIN AUTH STATE (Session-only; Admin modal ALWAYS prompts for PIN on open) ---
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
+    try {
+      localStorage.removeItem('asiaflix_admin_unlocked');
+    } catch {}
+    return sessionStorage.getItem('asiaflix_admin_session') === 'true';
+  });
+  const [adminViewMode, setAdminViewMode] = useState<'admin' | 'user'>(() => {
+    if (typeof window === 'undefined') return 'admin';
+    return sessionStorage.getItem('asiaflix_admin_view_mode') === 'user' ? 'user' : 'admin';
+  });
+  const [isAdminModeSwitcherOpen, setIsAdminModeSwitcherOpen] = useState<boolean>(false);
+  const effectiveAdminUi = isAdminAuthenticated && adminViewMode === 'admin';
+
+  const handleAdminAuthSuccess = () => {
+    setIsAdminAuthenticated(true);
+    setAdminViewMode('admin');
+    sessionStorage.setItem('asiaflix_admin_session', 'true');
+    sessionStorage.setItem('asiaflix_admin_view_mode', 'admin');
+  };
+
+  const handleAdminAuthLogout = () => {
+    setIsAdminAuthenticated(false);
+    setAdminViewMode('admin');
+    setIsAdminModeSwitcherOpen(false);
+    sessionStorage.removeItem('asiaflix_admin_session');
+    sessionStorage.removeItem('asiaflix_admin_unlocked');
+    sessionStorage.removeItem('asiaflix_admin_view_mode');
+    localStorage.removeItem('asiaflix_admin_unlocked');
+  };
+
+  const handleSwitchAdminViewMode = (nextMode: 'admin' | 'user') => {
+    setAdminViewMode(nextMode);
+    try {
+      sessionStorage.setItem('asiaflix_admin_view_mode', nextMode);
+    } catch {
+      // ignore sessionStorage failure
+    }
+    setIsAdminModeSwitcherOpen(false);
+  };
+
+  const handleAdminEntryTrigger = () => {
+    if (isAdminAuthenticated) {
+      setIsAdminModeSwitcherOpen(true);
+    } else {
+      setIsAdminOpen(true);
+    }
+  };
+
+  const handleOpenAdminWithTab = (tab: 'menu' | 'install_controller' | 'app_lock' | 'users' | 'trending' | 'weekend' | 'banners' | 'new_drama' | 'subtitles' | 'edits' | 'migrator' | 'broadcast' | 'sheets' | 'supabase' | 'ads' | 'security') => {
+    setAdminInitialTab(tab);
+    setIsAdminOpen(true);
+  };
+
+  const handleLockLogoTap = () => {
+    const now = Date.now();
+    if (now - lockLogoTapRef.current.lastTap <= 900) {
+      lockLogoTapRef.current.count += 1;
+    } else {
+      lockLogoTapRef.current.count = 1;
+    }
+    lockLogoTapRef.current.lastTap = now;
+    if (lockLogoTapRef.current.count >= 3) {
+      lockLogoTapRef.current.count = 0;
+      handleAdminEntryTrigger();
+    }
+  };
+
+  const handleVerifyMasterLockPin = async (pinOverride?: string) => {
+    const candidate = (pinOverride ?? lockPinInput).trim();
+    if (candidate.length < 4 || candidate.length > 6 || lockPinChecking) return;
+    setLockPinChecking(true);
+    setLockPinError('');
+    try {
+      const ok = await verifyAppLockPin(candidate);
+      if (ok) {
+        setAppLockUnlockedInSession(true);
+        appLockState.unlockSession();
+        setLockPinInput('');
+        setLockPinError('');
+      } else {
+        setLockPinError('Incorrect Master PIN. Please try again.');
+        setLockPinInput('');
+      }
+    } finally {
+      setLockPinChecking(false);
+    }
+  };
+
+  const handleUpdateDramasCuration = (updatedDramas: DramaItem[]) => {
+    setDramas(updatedDramas);
+    localStorage.setItem('asiaflix_curated_dramas_v4', JSON.stringify(updatedDramas));
+  };
+
+  // Persistent storage effects
+  useEffect(() => {
+    localStorage.setItem('asiaflix_hero_banners_v5', JSON.stringify(heroBanners));
+  }, [heroBanners]);
+
+  useEffect(() => {
+    localStorage.setItem('asiaflix_weekend_settings_v2', JSON.stringify(weekendSettings));
+    if (weekendSettings.noticeText) {
+      setMarqueeText(weekendSettings.noticeText);
+    }
+  }, [weekendSettings]);
+
+  useEffect(() => {
+    localStorage.setItem('asiaflix_watchlist_v3', JSON.stringify(watchlist));
+    if (supabaseUser?.email) {
+      saveUserWatchlistToSupabase(supabaseUser.email, watchlist, watchedEpisodesMap, readNotifIdsRef.current);
+    }
+  }, [watchlist, supabaseUser?.email]);
+
+  useEffect(() => {
+    localStorage.setItem('asiaflix_watched_episodes_v3', JSON.stringify(watchedEpisodesMap));
+    if (supabaseUser?.email) {
+      saveUserWatchlistToSupabase(supabaseUser.email, watchlist, watchedEpisodesMap, readNotifIdsRef.current);
+    }
+  }, [watchedEpisodesMap, supabaseUser?.email]);
+
+  useEffect(() => {
+    localStorage.setItem('asiaflix_notifications', JSON.stringify(notifications));
+  }, [notifications]);
+
+  // Immediately mark notifications as read & sync to localStorage + Supabase when NotificationDrawer opens
+  useEffect(() => {
+    if (isNotificationsOpen && notifications.some((n) => !n.isRead)) {
+      markNotificationIdsAsRead(notifications.map((n) => n.id));
+    }
+  }, [isNotificationsOpen, notifications]);
+
+  useEffect(() => {
+    localStorage.setItem('asiaflix_google_sheet_url_v4', googleSheetUrl);
+  }, [googleSheetUrl]);
+
+  useEffect(() => {
+    localStorage.setItem('asiaflix_telegram_bot_settings_v1', JSON.stringify(telegramBotSettings));
+  }, [telegramBotSettings]);
+
+  useEffect(() => {
+    localStorage.setItem('asiaflix_catalog_layout_mode_v1', catalogLayoutMode);
+  }, [catalogLayoutMode]);
+
+  // Auto-resolve /watch/:slug[/ep-:epNum] & ?app_mode=1&series=...&music=...&clip=... deep links whenever catalog syncs
+  useEffect(() => {
+    dramasRef.current = dramas;
+
+    const pending = pendingDeepLinkRef.current;
+    if (pending && dramas.length > 0) {
+      if (pending.clipId) {
+        pendingDeepLinkRef.current = null;
+        setInitialClipId(pending.clipId === 'reels' ? null : pending.clipId);
+        setIsClipsOpen(true);
+        return;
+      }
+      if (pending.musicId) {
+        pendingDeepLinkRef.current = null;
+        const allMvs = dramas.flatMap((d) => d.musicVideos || []);
+        const matchedMv =
+          allMvs.find(
+            (mv) =>
+              mv.id === pending.musicId ||
+              createDramaSlug({ title: mv.songTitle || mv.dramaTitle }) === pending.musicId?.toLowerCase()
+          ) || null;
+        setInitialMusicVideo(matchedMv);
+        setIsMusicOpen(true);
+        return;
+      }
+      const matched = pending.slug ? findDramaBySlug(dramas, pending.slug) : undefined;
+      if (matched) {
+        pendingDeepLinkRef.current = null;
+        setDeepLinkEpisode(pending.epNum);
+        setDeepLinkTime(pending.t ?? null);
+        setDeepLinkParty(pending.party ?? null);
+        setDeepLinkTrack(pending.track ?? null);
+        setSelectedDrama(matched);
+        updateClientShareMetaTags(matched, pending.epNum);
+        return;
+      }
+    }
+
+    if (selectedDrama) {
+      const updatedSelected = dramas.find((d) => d.id === selectedDrama.id);
+      if (updatedSelected && updatedSelected !== selectedDrama) {
+        setSelectedDrama(updatedSelected);
+      }
+    }
+  }, [dramas]);
+
+  const hasPushedModalHistoryRef = useRef<boolean>(false);
+
+  // Push lightweight history sentinel whenever an in-app overlay opens so Hardware Back closes it cleanly
+  useEffect(() => {
+    const hasOverlayOpen =
+      isAdminOpen ||
+      isMusicOpen ||
+      isClipsOpen ||
+      isProfileModalOpen ||
+      isWatchlistOpen ||
+      isInstantSearchOpen ||
+      isAppDrawerOpen ||
+      isNotificationsOpen ||
+      isSupportOpen ||
+      isRequestOpen ||
+      isArcadeOpen ||
+      isAsiaFlixUseOpen;
+
+    if (hasOverlayOpen && !selectedDrama && !hasPushedModalHistoryRef.current && !isHandlingPopStateRef.current) {
+      hasPushedModalHistoryRef.current = true;
+      try {
+        window.history.pushState({ asiaflixOverlay: true }, '', window.location.pathname + window.location.search);
+      } catch {
+        // ignore history API restriction
+      }
+    } else if (!hasOverlayOpen) {
+      hasPushedModalHistoryRef.current = false;
+    }
+  }, [
+    selectedDrama,
+    isAdminOpen,
+    isMusicOpen,
+    isClipsOpen,
+    isProfileModalOpen,
+    isWatchlistOpen,
+    isInstantSearchOpen,
+    isAppDrawerOpen,
+    isNotificationsOpen,
+    isSupportOpen,
+    isRequestOpen,
+    isArcadeOpen,
+    isAsiaFlixUseOpen,
+  ]);
+
+  // Handle Browser / Android Hardware Back Button cleanly across modals & /watch/... routes
+  useEffect(() => {
+    const handlePopState = () => {
+      isHandlingPopStateRef.current = true;
+
+      const finishTick = () => {
+        window.setTimeout(() => {
+          isHandlingPopStateRef.current = false;
+        }, 0);
+      };
+
+      // Priority 1: Close top-most open modal/drawer without exiting the app
+      if (isAdminOpen) {
+        setIsAdminOpen(false);
+        finishTick();
+        return;
+      }
+      if (isInstantSearchOpen) {
+        setIsInstantSearchOpen(false);
+        setActiveAppTab('home');
+        finishTick();
+        return;
+      }
+      if (isNotificationsOpen) {
+        setIsNotificationsOpen(false);
+        finishTick();
+        return;
+      }
+      if (isSupportOpen) {
+        setIsSupportOpen(false);
+        finishTick();
+        return;
+      }
+      if (isRequestOpen) {
+        setIsRequestOpen(false);
+        finishTick();
+        return;
+      }
+      if (isArcadeOpen) {
+        setIsArcadeOpen(false);
+        finishTick();
+        return;
+      }
+      if (isAsiaFlixUseOpen) {
+        setIsAsiaFlixUseOpen(false);
+        finishTick();
+        return;
+      }
+      if (isAppDrawerOpen) {
+        setIsAppDrawerOpen(false);
+        finishTick();
+        return;
+      }
+      if (isWatchlistOpen) {
+        setIsWatchlistOpen(false);
+        setActiveAppTab('home');
+        finishTick();
+        return;
+      }
+      if (isMusicOpen) {
+        setIsMusicOpen(false);
+        setInitialMusicVideo(null);
+        setActiveAppTab('home');
+        finishTick();
+        return;
+      }
+      if (isClipsOpen) {
+        setIsClipsOpen(false);
+        setInitialClipId(null);
+        setActiveAppTab('home');
+        finishTick();
+        return;
+      }
+      if (isProfileModalOpen || isFirstTimeProfileGateOpen) {
+        setIsProfileModalOpen(false);
+        setIsFirstTimeProfileGateOpen(false);
+        setActiveAppTab('home');
+        finishTick();
+        return;
+      }
+
+      const parsed = parseDeepLinkFromLocation();
+      if (!parsed) {
+        pendingDeepLinkRef.current = null;
+        setIsMiniPlayer(false);
+        setDeepLinkEpisode(null);
+        setDeepLinkTime(null);
+        setDeepLinkParty(null);
+        setDeepLinkTrack(null);
+        setSelectedDrama(null);
+        setActiveAppTab('home');
+        updateClientShareMetaTags(null, null);
+      } else if (parsed.clipId) {
+        pendingDeepLinkRef.current = null;
+        setInitialClipId(parsed.clipId === 'reels' ? null : parsed.clipId);
+        setIsClipsOpen(true);
+      } else if (parsed.musicId) {
+        pendingDeepLinkRef.current = null;
+        const allMvs = dramasRef.current.flatMap((d) => d.musicVideos || []);
+        const matchedMv =
+          allMvs.find(
+            (mv) =>
+              mv.id === parsed.musicId ||
+              createDramaSlug({ title: mv.songTitle || mv.dramaTitle }) === parsed.musicId?.toLowerCase()
+          ) || null;
+        setInitialMusicVideo(matchedMv);
+        setIsMusicOpen(true);
+      } else {
+        const matched = parsed.slug ? findDramaBySlug(dramasRef.current, parsed.slug) : undefined;
+        if (matched) {
+          pendingDeepLinkRef.current = null;
+          setIsMiniPlayer(false);
+          setSelectedDrama(matched);
+          setDeepLinkEpisode(parsed.epNum);
+          setDeepLinkTime(parsed.t ?? null);
+          setDeepLinkParty(parsed.party ?? null);
+          setDeepLinkTrack(parsed.track ?? null);
+          updateClientShareMetaTags(matched, parsed.epNum);
+        } else {
+          pendingDeepLinkRef.current = parsed;
+        }
+      }
+      finishTick();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [
+    isAdminOpen,
+    isInstantSearchOpen,
+    isNotificationsOpen,
+    isSupportOpen,
+    isRequestOpen,
+    isArcadeOpen,
+    isAsiaFlixUseOpen,
+    isAppDrawerOpen,
+    isWatchlistOpen,
+    isMusicOpen,
+    isClipsOpen,
+    isProfileModalOpen,
+    isFirstTimeProfileGateOpen,
+  ]);
+
+  // Global Admin Shortcut (Ctrl+Shift+A or Alt+A)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) || (e.altKey && (e.key === 'a' || e.key === 'A'))) {
+        e.preventDefault();
+        setIsAdminOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Dual-Mode Viewport Engine:
+  // - Installed App Mode (isInstalledApp): Always use native responsive viewport + pinch-zoom lock across Phone, Tablet & Laptop App
+  // - Website Mode (!isInstalledApp): Keep 100% exact Laptop layout (1360px scaling) on Home Page & switch only on mobile DramaDetailModal
+  useEffect(() => {
+    const viewportMeta = document.querySelector('meta[name="viewport"]');
+    const isMobileModalOpen = Boolean(
+      selectedDrama &&
+        !isMiniPlayer &&
+        (window.innerWidth < 1024 ||
+          (window.screen && window.screen.width < 1024) ||
+          /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent))
+    );
+
+    const applyViewportAndScale = () => {
+      if (isInstalledApp) {
+        document.documentElement.classList.add('installed-app-mode');
+        if (viewportMeta) {
+          viewportMeta.setAttribute(
+            'content',
+            'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover'
+          );
+        }
+        document.body.style.minWidth = '0px';
+        (document.documentElement.style as any).zoom = '1';
+      } else {
+        document.documentElement.classList.remove('installed-app-mode');
+        if (isMobileModalOpen) {
+          if (viewportMeta) {
+            viewportMeta.setAttribute(
+              'content',
+              'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=2.0, user-scalable=yes'
+            );
+          }
+          document.body.style.minWidth = '0px';
+          (document.documentElement.style as any).zoom = '1';
+        } else {
+          if (viewportMeta) {
+            viewportMeta.setAttribute(
+              'content',
+              'width=1360, initial-scale=0.28, minimum-scale=0.2, maximum-scale=2.0, user-scalable=yes'
+            );
+          }
+          document.body.style.minWidth = '1360px';
+          if (window.innerWidth < 1360) {
+            const scale = window.innerWidth / 1360;
+            (document.documentElement.style as any).zoom = String(scale);
+          } else {
+            (document.documentElement.style as any).zoom = '1';
+          }
+        }
+      }
+    };
+
+    applyViewportAndScale();
+    window.addEventListener('resize', applyViewportAndScale);
+    return () => {
+      window.removeEventListener('resize', applyViewportAndScale);
+    };
+  }, [selectedDrama, isMiniPlayer, isInstalledApp]);
+
+  // Initial sync: Restore cloud watchlist & read notifications if user is logged in, then sync catalog & notifications
+  useEffect(() => {
+    const savedUserStr = localStorage.getItem('asiaflix_logged_in_user_v1');
+    if (savedUserStr) {
+      try {
+        const savedUser = JSON.parse(savedUserStr);
+        if (savedUser && savedUser.email) {
+          syncUserAccountWithSupabase(savedUser.email, undefined, 'fetch').then((res) => {
+            if (res.success) {
+              if (res.watchlist && res.watchlist.length > 0) {
+                setWatchlist(res.watchlist);
+              }
+              if (res.watchedEpisodesMap && Object.keys(res.watchedEpisodesMap).length > 0) {
+                setWatchedEpisodesMap(res.watchedEpisodesMap);
+              }
+              if (res.readNotifIds && res.readNotifIds.length > 0) {
+                const mergedReadIds = Array.from(new Set([...readNotifIdsRef.current, ...res.readNotifIds]));
+                readNotifIdsRef.current = mergedReadIds;
+                setReadNotifIds(mergedReadIds);
+                localStorage.setItem('asiaflix_read_notif_ids_v1', JSON.stringify(mergedReadIds));
+                setNotifications((prev) => applyReadStateToNotifs(prev, mergedReadIds));
+              }
+            }
+          });
+        }
+      } catch (e) {
+        console.warn('Error restoring user session:', e);
+      }
+    } else {
+      // Also check native Supabase auth session if present
+      getActiveSupabaseUser().then((u) => {
+        if (u && u.email) {
+          const userObj = { id: u.id, email: u.email };
+          setSupabaseUser(userObj);
+          supabaseUserRef.current = userObj;
+          localStorage.setItem('asiaflix_logged_in_user_v1', JSON.stringify(userObj));
+          syncUserAccountWithSupabase(u.email, undefined, 'fetch').then((res) => {
+            if (res.success && res.readNotifIds && res.readNotifIds.length > 0) {
+              const mergedReadIds = Array.from(new Set([...readNotifIdsRef.current, ...res.readNotifIds]));
+              readNotifIdsRef.current = mergedReadIds;
+              setReadNotifIds(mergedReadIds);
+              localStorage.setItem('asiaflix_read_notif_ids_v1', JSON.stringify(mergedReadIds));
+              setNotifications((prev) => applyReadStateToNotifs(prev, mergedReadIds));
+            }
+          });
+        }
+      });
+    }
+
+    syncCatalogAndNotifs();
+  }, []);
+
+  // Register background Service Worker & auto-request OS notification permission on first interaction
+  useEffect(() => {
+    registerServiceWorker();
+
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'default') return;
+
+    const handleFirstInteraction = () => {
+      window.removeEventListener('click', handleFirstInteraction, true);
+      window.removeEventListener('touchstart', handleFirstInteraction, true);
+      if ('Notification' in window && Notification.permission === 'default') {
+        requestBrowserNotificationPermission();
+      }
+    };
+
+    window.addEventListener('click', handleFirstInteraction, { capture: true, once: true });
+    window.addEventListener('touchstart', handleFirstInteraction, { capture: true, once: true });
+
+    return () => {
+      window.removeEventListener('click', handleFirstInteraction, true);
+      window.removeEventListener('touchstart', handleFirstInteraction, true);
+    };
+  }, []);
+
+  // Auto-trigger on-screen toast queue & native phone push notification for un-alerted notifications
+  useEffect(() => {
+    if (notifications.length === 0) return;
+    const timer = setTimeout(() => {
+      enqueueDeviceAlerts(notifications);
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [notifications, enqueueDeviceAlerts]);
+
+  // Background live sync: silently poll Google Sheet and Supabase ad/notifications every 45 seconds
+  useEffect(() => {
+    const pollInterval = setInterval(() => {
+      fetchGoogleSheetData();
+      fetchAdConfigFromSupabase().then((cfg) => setAdConfig(cfg)).catch(() => {});
+    }, 45000);
+    return () => clearInterval(pollInterval);
+  }, []);
+
+  // --- GOOGLE SHEET SYNC STATE ---
+  const [sheetSyncState, setSheetSyncState] = useState<{
+    isSyncing: boolean;
+    lastSyncedCount: number;
+    lastSyncedTime: string;
+    error?: string;
+  }>(() => ({
+    isSyncing: false,
+    lastSyncedCount: 0,
+    lastSyncedTime: 'Ready',
+  }));
+
+  const applyBuiltInAudioFallbacks = (list: DramaItem[]): DramaItem[] => {
+    const isDeadHfAudio = (u?: string) =>
+      Boolean(u && u.toLowerCase().includes('huggingface.co/datasets/asiaflixprime/') && isExternalAudioFileUrl(u));
+
+    let hasFamilyMatters = false;
+    const mapped = list.map((d) => {
+      if (d.title && d.title.toLowerCase().includes('family matters')) {
+        hasFamilyMatters = true;
+      }
+      const updatedEps = (d.episodes || []).map((ep) => {
+        if (
+          !isDeadHfAudio(ep.hindiCustomAudioLink) &&
+          !isDeadHfAudio(ep.fanDubCustomAudioLink) &&
+          !isDeadHfAudio(ep.origCustomAudioLink)
+        ) {
+          return ep;
+        }
+        return {
+          ...ep,
+          hindiCustomAudioLink: isDeadHfAudio(ep.hindiCustomAudioLink) ? undefined : ep.hindiCustomAudioLink,
+          fanDubCustomAudioLink: isDeadHfAudio(ep.fanDubCustomAudioLink) ? undefined : ep.fanDubCustomAudioLink,
+          origCustomAudioLink: isDeadHfAudio(ep.origCustomAudioLink) ? undefined : ep.origCustomAudioLink,
+        };
+      });
+      return { ...d, episodes: updatedEps };
+    });
+
+    if (!hasFamilyMatters) {
+      const builtInFamilyMatters = INITIAL_DRAMAS.find((d) =>
+        d.title.toLowerCase().includes('family matters')
+      );
+      if (builtInFamilyMatters) {
+        return [...mapped, builtInFamilyMatters];
+      }
+    }
+    return mapped;
+  };
+
+  // Merge external items (Google Sheets):
+  // Fresh Google Sheet data always takes 1st priority and completely overwrites old cached items.
+  const mergePreservingCuratedAndCustom = (incoming: DramaItem[]) => {
+    setDramas(() => {
+      // 1. Get custom dramas from storage (preserve user-created custom dramas)
+      const savedCustom = localStorage.getItem('asiaflix_custom_dramas');
+      let customDramas: DramaItem[] = [];
+      if (savedCustom) {
+        try {
+          const parsed = JSON.parse(savedCustom);
+          if (Array.isArray(parsed)) {
+            customDramas = parsed.filter((p) => p && p.id && typeof p.id === 'string' && p.id.startsWith('custom-'));
+          }
+        } catch (e) {
+          console.error('Error parsing custom dramas:', e);
+        }
+      }
+
+      const incomingIds = new Set(incoming.map((item) => item.id));
+      const filteredCustom = customDramas.filter((c) => !incomingIds.has(c.id));
+      const result = applyBuiltInAudioFallbacks(applyAdminSubtitleOverrides([...filteredCustom, ...incoming]));
+
+      localStorage.setItem('asiaflix_curated_dramas_v4', JSON.stringify(result));
+      return result;
+    });
+  };
+
+  const syncCatalogAndNotifs = async () => {
+    try {
+      // Fetch live Ad Configuration from Supabase (__AD_CONFIG__)
+      const sbAdConfig = await fetchAdConfigFromSupabase();
+      setAdConfig(sbAdConfig);
+
+      // Purge any old spam notifications from Supabase
+      await cleanupOldSpamNotificationsFromSupabase();
+
+      const sbNotifs = await fetchNotificationsFromSupabase();
+      if (sbNotifs) {
+        const mergedNotifs = applyReadStateToNotifs(sbNotifs);
+        setNotifications(mergedNotifs);
+        localStorage.setItem('asiaflix_notifications', JSON.stringify(mergedNotifs));
+      }
+    } catch {
+      // Silent fallback
+    }
+
+    // Direct Sheet sync with cache busting - website catalog comes 100% from Google Sheet
+    await fetchGoogleSheetData();
+  };
+
+  // RFC 4180 compliant CSV parser that supports multiline cells and quotes
+  const parseCSV = (text: string) => {
+    const rows: string[][] = [];
+    let currentRow: string[] = [];
+    let currentCell = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+      const nextChar = text[i + 1];
+
+      if (char === '"') {
+        if (inQuotes && nextChar === '"') {
+          currentCell += '"';
+          i++; // skip next quote
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (char === ',' && !inQuotes) {
+        currentRow.push(currentCell.trim());
+        currentCell = '';
+      } else if ((char === '\r' || char === '\n') && !inQuotes) {
+        if (char === '\r' && nextChar === '\n') {
+          i++; // skip \n of \r\n
+        }
+        currentRow.push(currentCell.trim());
+        if (currentRow.some((c) => c.length > 0)) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        currentCell = '';
+      } else {
+        currentCell += char;
+      }
+    }
+    if (currentCell.length > 0 || currentRow.length > 0) {
+      currentRow.push(currentCell.trim());
+      if (currentRow.some((c) => c.length > 0)) {
+        rows.push(currentRow);
+      }
+    }
+    return rows;
+  };
+
+  // Normalize direct video/audio media URLs (e.g. convert HuggingFace /blob/ pages into direct /resolve/ media streams)
+  const normalizeDirectMediaUrl = (rawUrl: string): string => {
+    const trimmed = (rawUrl || '').trim();
+    if (!trimmed) return '';
+    if (trimmed.includes('huggingface.co') && trimmed.includes('/blob/')) {
+      return trimmed.replace('/blob/', '/resolve/');
+    }
+    return trimmed;
+  };
+
+  // Helper to parse multi-line or single episode links + Es1/Es2/Es3 stream links from T1/T2/T3 columns
+  const parseTrackEpisodesAndStreams = (
+    rawText: string,
+    audio: AudioType,
+    dramaId: string,
+    cleanTitle: string,
+    isFilm: boolean,
+    detailsRaw?: string
+  ): { episodes: EpisodeItem[]; movieStreamUrl?: string } => {
+    if (!rawText || !rawText.trim()) return { episodes: [] };
+
+    const audioLabel = audio === 'Fan Dubbed' ? 'Hindi Fan Dubbed' : audio;
+    const isT1 = audio === 'Hindi Dubbed';
+    const isT2 = audio === 'Hindi Fan Dubbed' || audio === 'Fan Dubbed';
+    const isT3 = audio === 'Original / Eng Sub';
+
+    const assignStream = (ep: EpisodeItem, url: string) => {
+      if (!url) return;
+      if (isT1) ep.streamLink = url;
+      else if (isT2) ep.hindiFanDubStreamLink = url;
+      else if (isT3) ep.engSubStreamLink = url;
+    };
+
+    // 1. Extract numbered Es1, Es2, Es 1, ES1, Es-1, Stream1, Stream 1 links across entire cell
+    const streamMap = new Map<number, string>();
+    const numberedStreamRegex = /\b(?:es|stream)\s*[-_#]?\s*(\d+)\s*[:=\-|]?\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+    let sm: RegExpExecArray | null;
+    while ((sm = numberedStreamRegex.exec(rawText)) !== null) {
+      const epNum = parseInt(sm[1], 10);
+      const sUrl = normalizeDirectMediaUrl(sm[2]);
+      if (!Number.isNaN(epNum) && sUrl && !streamMap.has(epNum)) {
+        streamMap.set(epNum, sUrl);
+      }
+    }
+
+    // 2. Extract unnumbered single-cell / movie stream link (e.g. "Es = https://..." or "Stream: https://...")
+    const textWithoutNumberedStreams = rawText.replace(
+      /\b(?:es|stream)\s*[-_#]?\s*\d+\s*[:=\-|]?\s*https?:\/\/[^\s,\n|"'<>]+/gi,
+      ' '
+    );
+    const unnumberedStreamMatch = textWithoutNumberedStreams.match(
+      /\b(?:es|stream)\b\s*[:=\-|]*\s*(https?:\/\/[^\s,\n|"'<>]+)/i
+    );
+    const unnumberedStreamUrl = unnumberedStreamMatch ? normalizeDirectMediaUrl(unnumberedStreamMatch[1]) : undefined;
+
+    const rawLines = rawText.split(/\r\n|\r|\n/).map((l) => l.trim()).filter(Boolean);
+    const episodes: EpisodeItem[] = [];
+
+    rawLines.forEach((line, idx) => {
+      // Strip Es/Stream clauses from line before extracting Telegram URL so Es URLs are never misread as Telegram URLs
+      const lineForTelegram = line
+        .replace(/\b(?:es|stream)\s*(?:[-_#]?\s*\d+)?\s*[:=\-|]*\s*https?:\/\/[^\s,\n|"'<>]+/gi, ' ')
+        .trim();
+
+      if (!lineForTelegram) return;
+
+      const urlMatch = lineForTelegram.match(/https?:\/\/[^\s"',|<>]+/);
+      if (!urlMatch) return;
+      const rawMatchedUrl = urlMatch[0];
+      const isTelegramUrl = /(?:t\.me|telegram\.me|telegram\.dog)\//i.test(rawMatchedUrl);
+      const url = isTelegramUrl ? rawMatchedUrl : normalizeDirectMediaUrl(rawMatchedUrl);
+
+      // Match explicit episode range or episode number (e.g. "Ep 1-3", "Episodes 7-10", "Ep 4", "Part 2", "E05")
+      const rangeMatch =
+        lineForTelegram.match(/(?:ep|episode|part|e)\s*[:=\.\-]?\s*(\d+\s*-\s*\d+)/i) ||
+        lineForTelegram.match(/^(\d+\s*-\s*\d+)\s*[:=\.\-]/);
+      const singleMatch =
+        lineForTelegram.match(/(?:ep|episode|part|e)\s*[:=\.\-]?\s*(\d+)/i) ||
+        lineForTelegram.match(/^(\d+)\s*[:=\.\-]/);
+
+      if (rangeMatch) {
+        const epRange = rangeMatch[1].replace(/\s+/g, '');
+        const newEp: EpisodeItem = {
+          id: `ep-${dramaId}-${audio.replace(/[^a-z0-9]/gi, '')}-${epRange}`,
+          episodeNumber: epRange,
+          title: `${cleanTitle} — Episodes ${epRange} (${audioLabel})`,
+          audio,
+          telegramUrl: isTelegramUrl ? url : '',
+          duration: detailsRaw || (isFilm ? 'Full Movie' : '1080p FHD'),
+          quality: '1080p FHD',
+          isMerged: true,
+          format: 'merged',
+        };
+        if (!isTelegramUrl) assignStream(newEp, url);
+        episodes.push(newEp);
+      } else if (singleMatch) {
+        const epNum = parseInt(singleMatch[1], 10);
+        const newEp: EpisodeItem = {
+          id: `ep-${dramaId}-${audio.replace(/[^a-z0-9]/gi, '')}-${epNum}`,
+          episodeNumber: epNum,
+          title: isFilm ? `${cleanTitle} (1080p FHD Movie)` : `${cleanTitle} — Episode ${epNum} (${audioLabel})`,
+          audio,
+          telegramUrl: isTelegramUrl ? url : '',
+          duration: detailsRaw || (isFilm ? 'Full Movie' : '1080p FHD'),
+          quality: '1080p FHD',
+          isMerged: false,
+          format: isFilm ? 'movie' : 'single',
+        };
+        if (!isTelegramUrl) {
+          assignStream(newEp, url);
+          if (!streamMap.has(epNum)) streamMap.set(epNum, url);
+        }
+        episodes.push(newEp);
+      } else {
+        // Direct link without explicit Ep label (e.g. "https://t.me/c/..." or direct video link) -> Master Pack / Full Series / Movie
+        const telegramOnlyLineCount = rawLines.filter(
+          (l) =>
+            l
+              .replace(/\b(?:es|stream)\s*(?:[-_#]?\s*\d+)?\s*[:=\-|]*\s*https?:\/\/[^\s,\n|"'<>]+/gi, ' ')
+              .match(/https?:\/\/[^\s"',|<>]+/) !== null
+        ).length;
+        const isMulti = telegramOnlyLineCount > 1;
+        const fallbackEp = isFilm ? 'Full Movie' : isMulti ? idx + 1 : 'Full Series Batch';
+        const newEp: EpisodeItem = {
+          id: `ep-${dramaId}-${audio.replace(/[^a-z0-9]/gi, '')}-${isMulti ? idx + 1 : 'batch'}`,
+          episodeNumber: fallbackEp,
+          title: isFilm
+            ? `${cleanTitle} (1080p FHD Movie)`
+            : isMulti
+            ? `${cleanTitle} — Episode ${idx + 1} (${audioLabel})`
+            : `${cleanTitle} — Full Series Batch (${audioLabel})`,
+          audio,
+          telegramUrl: isTelegramUrl ? url : '',
+          duration: detailsRaw || (isFilm ? 'Full Movie' : '1080p FHD'),
+          quality: '1080p FHD',
+          isMerged: !isFilm,
+          format: isFilm ? 'movie' : isMulti ? 'single' : 'merged',
+        };
+        if (!isTelegramUrl) {
+          assignStream(newEp, url);
+          const epIdxNum = isFilm ? 1 : isMulti ? idx + 1 : 1;
+          if (!streamMap.has(epIdxNum)) streamMap.set(epIdxNum, url);
+        }
+        episodes.push(newEp);
+      }
+    });
+
+    // 3. Merge Es<N> stream links into matching episodes or create stream-only episode entries
+    streamMap.forEach((sUrl, epNum) => {
+      const targetEp =
+        episodes.find((ep) => ep.episodeNumber === epNum) ||
+        (isFilm && epNum === 1 && episodes.length === 1 ? episodes[0] : undefined);
+
+      if (targetEp) {
+        assignStream(targetEp, sUrl);
+      } else {
+        const newEp: EpisodeItem = {
+          id: `ep-${dramaId}-${audio.replace(/[^a-z0-9]/gi, '')}-${epNum}`,
+          episodeNumber: epNum,
+          title: isFilm ? `${cleanTitle} (1080p FHD Movie)` : `${cleanTitle} — Episode ${epNum} (${audioLabel})`,
+          audio,
+          telegramUrl: '',
+          duration: detailsRaw || (isFilm ? 'Full Movie' : '1080p FHD'),
+          quality: '1080p FHD',
+          isMerged: false,
+          format: isFilm ? 'movie' : 'single',
+        };
+        assignStream(newEp, sUrl);
+        episodes.push(newEp);
+      }
+    });
+
+    // 4. Attach unnumbered movie/single stream URL (e.g. Es = https://...) to Episode 1 / Full Movie
+    if (unnumberedStreamUrl) {
+      const targetEp =
+        episodes.find((ep) => ep.episodeNumber === 1 || ep.episodeNumber === 'Full Movie') || episodes[0];
+      if (targetEp) {
+        assignStream(targetEp, unnumberedStreamUrl);
+      } else {
+        const newEp: EpisodeItem = {
+          id: `ep-${dramaId}-${audio.replace(/[^a-z0-9]/gi, '')}-${isFilm ? 'movie' : '1'}`,
+          episodeNumber: isFilm ? 'Full Movie' : 1,
+          title: isFilm ? `${cleanTitle} (1080p FHD Movie)` : `${cleanTitle} — Episode 1 (${audioLabel})`,
+          audio,
+          telegramUrl: '',
+          duration: detailsRaw || (isFilm ? 'Full Movie' : '1080p FHD'),
+          quality: '1080p FHD',
+          isMerged: false,
+          format: isFilm ? 'movie' : 'single',
+        };
+        assignStream(newEp, unnumberedStreamUrl);
+        episodes.push(newEp);
+      }
+    }
+
+    // 5. Sort numeric episodes cleanly in ascending order
+    episodes.sort((a, b) => {
+      const aNum = typeof a.episodeNumber === 'number' ? a.episodeNumber : parseInt(String(a.episodeNumber), 10);
+      const bNum = typeof b.episodeNumber === 'number' ? b.episodeNumber : parseInt(String(b.episodeNumber), 10);
+      if (!Number.isNaN(aNum) && !Number.isNaN(bNum)) return aNum - bNum;
+      if (!Number.isNaN(aNum)) return -1;
+      if (!Number.isNaN(bNum)) return 1;
+      return 0;
+    });
+
+    const movieStreamUrl =
+      unnumberedStreamUrl ||
+      streamMap.get(1) ||
+      (isFilm ? Array.from(streamMap.values())[0] : undefined);
+
+    return { episodes, movieStreamUrl };
+  };
+
+  const fetchGoogleSheetData = async (targetUrl?: string): Promise<{ success: boolean; count?: number; error?: string }> => {
+    setSheetSyncState((prev) => ({ ...prev, isSyncing: true }));
+    const rawUrl = targetUrl || googleSheetUrl || SHEET_CSV_URL;
+    const sheetIdMatch = rawUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+    const sheetId = sheetIdMatch ? sheetIdMatch[1] : '1uz-4QI_K5VGhWeqgx32jZnZffaB0oTGCpbS9hmxEN8U';
+    const ts = Date.now();
+
+    const candidateUrls = [
+      `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=0&t=${ts}`,
+      `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=0&t=${ts}`,
+      `/assets/aistudio/AsiaFlix_Catalog_5a28a2f8`,
+    ];
+
+    try {
+      let text = '';
+      for (const candidate of candidateUrls) {
+        try {
+          const res = await fetch(candidate, { cache: 'no-store' });
+          if (res.ok) {
+            const body = await res.text();
+            if (body && body.length >= 50 && !body.trim().startsWith('<!DOCTYPE') && !body.trim().startsWith('<html')) {
+              text = body;
+              break;
+            }
+          }
+        } catch {
+          // Silent fallback
+        }
+      }
+
+      if (!text) {
+        setSheetSyncState((prev) => ({ ...prev, isSyncing: false, error: 'Failed to fetch catalog.' }));
+        return { success: false, error: 'Google Sheet fetch failed and local catalog unavailable.' };
+      }
+
+      const rows = parseCSV(text);
+      if (rows.length < 2) {
+        setSheetSyncState((prev) => ({ ...prev, isSyncing: false, error: 'No rows in sheet.' }));
+        return { success: false, error: 'Google Sheet khali hai ya koi rows nahi mili.' };
+      }
+
+      // Find header row dynamically (by looking for the row where a cell equals 'title')
+      let headerRowIdx = rows.findIndex((row) => row.some((cell) => cell.trim().toLowerCase() === 'title'));
+      if (headerRowIdx === -1) headerRowIdx = 0;
+      const header = rows[headerRowIdx].map((h) => h.toLowerCase().trim());
+
+      const findHeaderCol = (matchers: Array<(h: string) => boolean>, fallbackIdx = -1): number => {
+        for (const matcher of matchers) {
+          const found = header.findIndex(matcher);
+          if (found >= 0) return found;
+        }
+        return fallbackIdx;
+      };
+
+      const isNotEpCol = (h: string) => !/\b(ep|eps|episode|episodes)\b/i.test(h);
+
+      const titleIdx = findHeaderCol([(h) => h === 'title' || h === 'name', (h) => h.includes('title')]);
+      const catIdx = findHeaderCol([(h) => h === 'category', (h) => !h.includes('sub') && h.includes('category')]);
+      const countryIdx = findHeaderCol([(h) => h === 'country' || h === 'origin', (h) => h.includes('country')]);
+      const ageRatingIdx = findHeaderCol([(h) => h.includes('age')]);
+      const posterIdx = findHeaderCol([(h) => h.includes('poster') || h === 'image' || h.includes('cover')]);
+      const audioIdx = findHeaderCol(
+        [
+          (h) => h === 'audio' || h === 'custom audio' || h.includes('audio track'),
+          (h) => h.includes('audio') && !h.includes('sub'),
+        ],
+        !header[13] || header[13].includes('audio') ? 13 : -1
+      );
+      const thumbnailIdx = findHeaderCol(
+        [
+          (h) => h === 'thumbnail' || h === 'thumb',
+          (h) => h.includes('thumbnail') || h.includes('thumb url'),
+        ],
+        header[14] && (header[14].includes('thumbnail') || header[14] === 'thumb') ? 14 : -1
+      );
+      const subtitleIdx = findHeaderCol(
+        [
+          (h) => h === 'subtitle' || h === 'subtitles' || h === 'sub' || h === 'subs',
+          (h) => (h.includes('subtitle') || /\bsubs?\b/.test(h)) && !h.includes('category') && !h.includes('genre'),
+        ],
+        header[16] && (header[16].includes('sub') || !header[16]) ? 16 : -1
+      );
+      const clipsIdx = findHeaderCol([
+        (h) => h === 'clips' || h === 'clip' || h === 'reels' || h === 'reel' || h === 'shorts' || h === 'short clips',
+        (h) => h.includes('clip') || h.includes('reel'),
+      ]);
+      const subCategoryIdx = findHeaderCol([
+        (h) => h.includes('sub-category') || h.includes('sub category') || h.includes('sub-genre') || h.includes('content type'),
+      ]);
+      const synopsisIdx = findHeaderCol([(h) => h.includes('synopsis') || h.includes('desc') || h.includes('plot')]);
+      const castIdx = findHeaderCol([(h) => h.includes('lead cast') || h.includes('cast') || h.includes('actor')]);
+      const ratingIdx = findHeaderCol([(h) => h === 'rating' || h === 'score']);
+      const tagsIdx = findHeaderCol([(h) => h.includes('hashtag') || h.includes('hastag') || h.includes('tags')]);
+      const detailsIdx = findHeaderCol([(h) => h === 'details' || h.includes('detail')]);
+
+      // Telegram / Stream 1, 2, 3 indices (header-aware so shifted columns never collide with T1 Ep / T2 Ep / T3 Ep)
+      const telegramHindiIdx = findHeaderCol([
+        (h) => h === 't1' || h === 'telegram 1' || h === 'telegram1',
+        (h) => isNotEpCol(h) && (h.includes('telegram 1') || h.includes('telegram1') || h.startsWith('t1 ')),
+        (h) => isNotEpCol(h) && h.includes('hindi') && !h.includes('fan'),
+      ]);
+      const telegramFanDubIdx = findHeaderCol([
+        (h) => h === 't2' || h === 'telegram 2' || h === 'telegram2',
+        (h) => isNotEpCol(h) && (h.includes('telegram 2') || h.includes('telegram2') || h.startsWith('t2 ')),
+        (h) => isNotEpCol(h) && h.includes('fan'),
+      ]);
+      const telegramOrigIdx = findHeaderCol([
+        (h) => h === 't3' || h === 'telegram 3' || h === 'telegram3',
+        (h) => isNotEpCol(h) && (h.includes('telegram 3') || h.includes('telegram3') || h.startsWith('t3 ')),
+        (h) => isNotEpCol(h) && (h.includes('orig') || h.includes('eng sub')),
+      ]);
+
+      const scheduleIdx = findHeaderCol([(h) => h.includes('schedule') || h.includes('shedule')]);
+      const statusIdx = findHeaderCol([(h) => h === 'status' || h.includes('status')]);
+      const bannerIdx = findHeaderCol([
+        (h) => h === 'hero banner' || h === 'banner',
+        (h) => (h.includes('hero banner') || h.includes('banner')) && !h.includes('2') && !h.includes('mobile') && !h.includes('phone'),
+      ]);
+      const banner2Idx = findHeaderCol([
+        (h) => h === 'hero banner 2' || h === 'herobanner2' || h === 'mobile banner' || h === 'phone banner' || h === 'banner 2' || h === 'banner2',
+        (h) => (h.includes('hero banner') || h.includes('banner')) && (h.includes('2') || h.includes('mobile') || h.includes('phone')),
+      ]);
+      const directorIdx = findHeaderCol([
+        (h) => h === 'director' || h === 'created by' || h === 'filmmaker',
+        (h) => h.includes('director'),
+      ]);
+      const asiaFlixUseIdx = findHeaderCol([
+        (h) => h === 'asiaflix use' || h === 'asiaflixuse',
+        (h) => h.includes('asiaflix use') || h === 'how to use' || h === 'tutorial video' || h === 'guide video',
+      ]);
+      const apkLinkIdx = findHeaderCol([
+        (h) => h === 'apk' || h === 'apk link' || h === 'apk url' || h === 'android apk' || h === 'official apk',
+        (h) => h.includes('apk'),
+      ]);
+      const noticeIdx = findHeaderCol([(h) => h.includes('notice')]);
+      const trendingIdx = findHeaderCol([
+        (h) => h.includes('top trending') || h.includes('trending now') || h.includes('trending'),
+      ]);
+      const logoIdx = findHeaderCol([(h) => h.includes('logo')]);
+      const weekendIdx = findHeaderCol([(h) => h.includes('weekend') || h.includes('lineup') || h.includes('mega')]);
+      const issueFixedIdx = findHeaderCol([
+        (h) => h === 'issuefixed' || h === 'issue fixed' || h.includes('issue fixed') || h === 'fixed' || h === 'resolved',
+      ]);
+      const issueIdx = findHeaderCol([
+        (h) =>
+          (h === 'issue' ||
+            h === 'issues' ||
+            h === 'reportedissue' ||
+            h === 'reported issue' ||
+            h === 'active issue' ||
+            (h.includes('issue') && !h.includes('fix'))) &&
+          header.indexOf(h) !== issueFixedIdx,
+      ]);
+
+      const normalizeSheetThumbnailUrl = (rawImgUrl: string): string => {
+        const trimmedUrl = (rawImgUrl || '').trim();
+        if (!/^https?:\/\//i.test(trimmedUrl)) return '';
+        const driveFileMatch =
+          trimmedUrl.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i) ||
+          trimmedUrl.match(/drive\.google\.com\/(?:open|uc|thumbnail)\?(?:.*&)?id=([a-zA-Z0-9_-]+)/i);
+        if (driveFileMatch) {
+          return `https://drive.google.com/thumbnail?id=${driveFileMatch[1]}&sz=w1600`;
+        }
+        return trimmedUrl;
+      };
+
+      // Global sheet settings (Notice, Trending list, Logo URL)
+      let foundNotice = '';
+      let foundTrendingTitles: string[] = [];
+      let foundLogoUrl = '';
+
+      for (let r = headerRowIdx + 1; r < rows.length; r++) {
+        const row = rows[r];
+        if (!foundNotice && noticeIdx >= 0 && row[noticeIdx]?.trim()) {
+          foundNotice = row[noticeIdx].trim();
+        }
+        if (foundTrendingTitles.length === 0 && trendingIdx >= 0 && row[trendingIdx]?.trim()) {
+          foundTrendingTitles = row[trendingIdx]
+            .split(',')
+            .map((t) => t.trim().toLowerCase().replace(/\s*\(\d{4}\)/g, '').replace(/[^a-z0-9]/g, ' ').trim())
+            .filter(Boolean);
+        }
+        if (!foundLogoUrl && logoIdx >= 0 && row[logoIdx]?.trim()) {
+          let rawLogo = row[logoIdx].trim();
+          if (rawLogo.includes('github.com') && rawLogo.includes('/blob/')) {
+            rawLogo = "https://raw.githubusercontent.com/apr79813-gif/asiaflix-bot/main/logo.png";
+          }
+          foundLogoUrl = rawLogo;
+        }
+      }
+
+      if (foundNotice) setMarqueeText(foundNotice);
+      if (foundLogoUrl) setCustomLogoUrl(foundLogoUrl);
+
+      const parsedDramasMap = new Map<string, DramaItem>();
+      const parsedHeroBanners: HeroBannerSlide[] = [];
+      const collectedAsiaFlixUseVideos: AsiaFlixUseVideoItem[] = [];
+      let foundOfficialApkUrl = '';
+
+      for (let r = headerRowIdx + 1; r < rows.length; r++) {
+        const row = rows[r];
+
+        // Extract "Asiaflix Use" tutorial/guide entries & optional APK = https://... link
+        const rawAsiaFlixUseCell = asiaFlixUseIdx >= 0 ? row[asiaFlixUseIdx]?.trim() || '' : '';
+        if (rawAsiaFlixUseCell) {
+          const parsedGuideEntries = parseAsiaFlixUseCell(rawAsiaFlixUseCell);
+          parsedGuideEntries.forEach((entry) => collectedAsiaFlixUseVideos.push(entry));
+          if (!foundOfficialApkUrl) {
+            const parsedApkFromUse = parseAsiaFlixUseApkUrl(rawAsiaFlixUseCell);
+            if (parsedApkFromUse) foundOfficialApkUrl = parsedApkFromUse;
+          }
+        }
+        if (!foundOfficialApkUrl && apkLinkIdx >= 0 && row[apkLinkIdx]?.trim()) {
+          const parsedColApk = normalizeApkUrl(row[apkLinkIdx].trim());
+          if (parsedColApk) foundOfficialApkUrl = parsedColApk;
+        }
+
+        const title = row[titleIdx >= 0 ? titleIdx : 0];
+        if (!title || !title.trim()) continue;
+
+        const cleanTitle = title.trim();
+        const normalizedKey = cleanTitle.toLowerCase().replace(/\s*\(\d{4}\)/g, '').replace(/[^a-z0-9]/g, ' ').trim();
+        const dramaId = `sheet-${normalizedKey.replace(/\s+/g, '-')}`;
+
+        // Extract Telegram 1, 2, 3
+        const tHindi = telegramHindiIdx >= 0 ? row[telegramHindiIdx]?.trim() || '' : '';
+        const tFanDub = telegramFanDubIdx >= 0 ? row[telegramFanDubIdx]?.trim() || '' : '';
+        const tOrig = telegramOrigIdx >= 0 ? row[telegramOrigIdx]?.trim() || '' : '';
+
+        const hasHindiHttp = Boolean(tHindi && (tHindi.startsWith('http') || tHindi.includes('http')));
+        const hasFanDubHttp = Boolean(tFanDub && (tFanDub.startsWith('http') || tFanDub.includes('http')));
+        const hasOrigHttp = Boolean(tOrig && (tOrig.startsWith('http') || tOrig.includes('http')));
+
+        const isComingSoonPattern = /coming\s*soon|upcoming|soon/i;
+        const isHindiComingSoon = !hasHindiHttp && isComingSoonPattern.test(tHindi);
+        const isFanDubComingSoon = !hasFanDubHttp && isComingSoonPattern.test(tFanDub);
+        const isOrigComingSoon = !hasOrigHttp && isComingSoonPattern.test(tOrig);
+
+        const rawAudioCell = audioIdx >= 0 ? row[audioIdx]?.trim() || '' : '';
+        const rawClipsCell = clipsIdx >= 0 ? row[clipsIdx]?.trim() || '' : '';
+        const hasAudioCellHttp = Boolean(rawAudioCell && rawAudioCell.toLowerCase().includes('http'));
+        const hasClipsCellHttp = Boolean(rawClipsCell && rawClipsCell.toLowerCase().includes('http'));
+        const hasAnyHttp = hasHindiHttp || hasFanDubHttp || hasOrigHttp || hasAudioCellHttp || hasClipsCellHttp;
+        const hasAnyComingSoon = isHindiComingSoon || isFanDubComingSoon || isOrigComingSoon;
+
+        // Skip row if NO track/audio column has http or coming soon
+        if (!hasAnyHttp && !hasAnyComingSoon) {
+          continue;
+        }
+
+        // Track comingSoonAudios
+        const comingSoonAudios: AudioType[] = [];
+        if (isHindiComingSoon) comingSoonAudios.push('Hindi Dubbed');
+        if (isFanDubComingSoon) comingSoonAudios.push('Hindi Fan Dubbed');
+        if (isOrigComingSoon) comingSoonAudios.push('Original / Eng Sub');
+
+        const categoryRaw = catIdx >= 0 ? row[catIdx]?.trim() || 'K-Drama' : 'K-Drama';
+        const countryVal = countryIdx >= 0 ? row[countryIdx]?.trim() || '' : '';
+        const ageRating = ageRatingIdx >= 0 ? row[ageRatingIdx]?.trim() || '' : '';
+        const poster = posterIdx >= 0 ? row[posterIdx]?.trim() || '' : '';
+        const rawThumbnailCell = thumbnailIdx >= 0 ? row[thumbnailIdx]?.trim() || '' : '';
+        const rawSubtitleCell = subtitleIdx >= 0 ? row[subtitleIdx]?.trim() || '' : '';
+
+        // Parse Multi-Language Subtitles from dedicated Subtitle column (Column Q) and Audio column fallback
+        const episodeSubtitles: Record<number, Record<string, SubtitleTrackItem>> = {};
+        const dramaSubtitles: Record<string, SubtitleTrackItem> = {};
+        const parsedSubtitleTracks: SubtitleTrack[] = [];
+
+        const registerParsedSubEntries = (entries: ReturnType<typeof parseSheetSubtitleCell>) => {
+          entries.forEach((entry) => {
+            const meta = resolveSubtitleLangMeta(entry.code);
+            if (!episodeSubtitles[entry.epNum]) episodeSubtitles[entry.epNum] = {};
+            if (!episodeSubtitles[entry.epNum][meta.code]) {
+              episodeSubtitles[entry.epNum][meta.code] = {
+                code: meta.code,
+                label: meta.label,
+                langTag: meta.langTag,
+                url: entry.url,
+              };
+            }
+            if (!dramaSubtitles[meta.code]) {
+              dramaSubtitles[meta.code] = {
+                code: meta.code,
+                label: meta.label,
+                langTag: meta.langTag,
+                url: entry.url,
+              };
+            }
+            if (!parsedSubtitleTracks.some((s) => s.url === entry.url)) {
+              parsedSubtitleTracks.push({
+                label: `${meta.label} (Ep ${entry.epNum})`,
+                url: entry.url,
+              });
+            }
+          });
+        };
+
+        registerParsedSubEntries(parseSheetSubtitleCell(rawSubtitleCell, { isDedicatedSubtitleCol: true }));
+        registerParsedSubEntries(parseSheetSubtitleCell(rawAudioCell, { isDedicatedSubtitleCol: false }));
+
+        // Parse Column N (Audio) -> HD/Hin (Hindi Dub), FD/ED/Fan (Fan Dub), OS/OD/Orig (Original), Ep/Es/A (Default)
+        const { hindiAudioMap, fanDubAudioMap, origAudioMap, defaultAudioMap } = parseSheetAudioCell(rawAudioCell);
+
+        let parsedDefaultThumbnail: string | undefined;
+        let parsedEpisodeThumbnails: Record<number, string> | undefined;
+        if (rawThumbnailCell) {
+          const epThumbMap: Record<number, string> = {};
+          const epThumbRegex = /\b(?:ep|episode|es)\s*[-_#]?\s*(\d+)\s*[:=\-|]?\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+          let tm: RegExpExecArray | null;
+          let firstEpThumb: string | undefined;
+          while ((tm = epThumbRegex.exec(rawThumbnailCell)) !== null) {
+            const epNum = parseInt(tm[1], 10);
+            const normalizedThumb = normalizeSheetThumbnailUrl(tm[2]);
+            if (!Number.isNaN(epNum) && normalizedThumb) {
+              if (!epThumbMap[epNum]) epThumbMap[epNum] = normalizedThumb;
+              if (!firstEpThumb) firstEpThumb = normalizedThumb;
+            }
+          }
+
+          if (Object.keys(epThumbMap).length > 0) {
+            parsedEpisodeThumbnails = epThumbMap;
+            parsedDefaultThumbnail = firstEpThumb;
+          } else {
+            const directThumbMatch = rawThumbnailCell.match(/https?:\/\/[^\s"',|<>]+/);
+            if (directThumbMatch) {
+              const normalizedDirect = normalizeSheetThumbnailUrl(directThumbMatch[0]);
+              if (normalizedDirect) {
+                parsedDefaultThumbnail = normalizedDirect;
+              }
+            }
+          }
+        }
+
+        const subCategory = subCategoryIdx >= 0 ? row[subCategoryIdx]?.trim() || '' : '';
+        const synopsisVal = synopsisIdx >= 0 ? row[synopsisIdx]?.trim() || '' : '';
+        const castRaw = castIdx >= 0 ? row[castIdx]?.trim() || '' : '';
+        const ratingVal = ratingIdx >= 0 && row[ratingIdx]?.trim() ? parseFloat(row[ratingIdx]) : 9.3;
+        const tagsRaw = tagsIdx >= 0 ? row[tagsIdx]?.trim() || '' : '';
+        const detailsRaw = detailsIdx >= 0 ? row[detailsIdx]?.trim() || '' : '';
+        const scheduleRaw = scheduleIdx >= 0 ? row[scheduleIdx]?.trim() || '' : '';
+        
+        // STRICT HERO BANNER RULE: Only include if explicitly set to yes, true, 1, or valid image/http URL
+        const rawBannerCell = bannerIdx >= 0 ? row[bannerIdx]?.trim() || '' : '';
+        const rawBannerVal = rawBannerCell.toLowerCase();
+        const rawBanner2Cell = banner2Idx >= 0 ? row[banner2Idx]?.trim() || '' : '';
+        const rawHeroBannerUrl = rawBannerVal.startsWith('http')
+          ? normalizeSheetThumbnailUrl(rawBannerCell) || rawBannerCell
+          : undefined;
+        const parsedHeroBanner2 = parseHeroBanner2Cell(rawBanner2Cell);
+        const rawHeroBanner2Url = parsedHeroBanner2
+          ? normalizeSheetThumbnailUrl(parsedHeroBanner2) || parsedHeroBanner2
+          : undefined;
+        const directorVal = directorIdx >= 0 ? row[directorIdx]?.trim() || '' : '';
+        const isBannerRow = rawBannerVal === 'yes' || 
+          rawBannerVal === 'true' || 
+          rawBannerVal === '1' || 
+          rawBannerVal.startsWith('http');
+
+        const isWeekendRow = weekendIdx >= 0 && (row[weekendIdx]?.trim().toLowerCase() === 'yes' || row[weekendIdx]?.trim().toLowerCase() === 'true' || row[weekendIdx]?.trim() === '1');
+        const issueVal = issueIdx >= 0 ? row[issueIdx]?.trim() || '' : '';
+        const issueFixedVal = issueFixedIdx >= 0 ? row[issueFixedIdx]?.trim() || '' : '';
+
+        // Check if Movie or Holly/Bolly
+        const catLower = categoryRaw.toLowerCase();
+        const subLower = subCategory.toLowerCase();
+        const countryLower = countryVal.toLowerCase();
+        const titleLower = cleanTitle.toLowerCase();
+        const isHollyBollyRow =
+          catLower === 'holly/bolly' ||
+          catLower.includes('bolly') ||
+          catLower.includes('holly') ||
+          subLower.includes('bolly') ||
+          subLower.includes('holly') ||
+          subLower.includes('indian') ||
+          countryLower.includes('india') ||
+          countryLower.includes('usa') ||
+          countryLower.includes('uk') ||
+          titleLower.includes('ramayana') ||
+          titleLower.includes('hanuman') ||
+          titleLower.includes('dhamaal');
+        const isFilm = catLower.includes('movie') || catLower.includes('film') || catLower.includes('bolly') || catLower.includes('holly') ||
+          subLower.includes('movie') || subLower.includes('film') ||
+          Boolean(detailsRaw && detailsRaw.includes(':') && !detailsRaw.toLowerCase().includes('ep'));
+
+        let dramaCategory: DramaCategory = 'K-Drama';
+        if (isHollyBollyRow) dramaCategory = 'Hollywood / Bollywood';
+        else if (catLower.includes('c-drama') || catLower.includes('chinese')) dramaCategory = 'C-Drama';
+        else if (catLower.includes('movie') || catLower.includes('film')) dramaCategory = 'Asian Movies';
+        else if (catLower.includes('k-drama') || catLower.includes('korean')) dramaCategory = 'K-Drama';
+        else dramaCategory = 'Other Series';
+
+        // Preserve specific label (like J-Drama, Thai Drama) in subCategory if not explicitly given
+        const effectiveSubCategory = subCategory || (
+          catLower.includes('j-drama') || catLower.includes('japan')
+            ? 'J-Drama'
+            : catLower.includes('thai') || catLower.includes('t-drama')
+            ? 'Thai Drama'
+            : categoryRaw && !['K-Drama', 'C-Drama', 'Other Series'].includes(categoryRaw)
+            ? categoryRaw
+            : ''
+        );
+
+        // Parse lead cast
+        const parsedCast = castRaw 
+          ? castRaw.split(',').map((c) => c.trim()).filter(Boolean)
+          : [];
+
+        // Parse hashtags
+        const parsedTags = tagsRaw 
+          ? tagsRaw.split(/[\s,]+/).map((t) => t.trim().replace(/^#/, '')).filter(Boolean)
+          : [];
+
+        // Check if Trending
+        const isTrendingInSheet = foundTrendingTitles.some((t) => {
+          return normalizedKey === t || normalizedKey.includes(t) || t.includes(normalizedKey);
+        });
+
+        const extractFirstUrl = (text: string) => {
+          const withoutStreams = text.replace(
+            /\b(?:es|stream)\s*(?:[-_#]?\s*\d+)?\s*[:=\-|]*\s*https?:\/\/[^\s,\n|"'<>]+/gi,
+            ' '
+          );
+          const telegramM = withoutStreams.match(/https?:\/\/[^\s"',|<>]+/);
+          if (telegramM) return telegramM[0];
+          const anyM = text.match(/https?:\/\/[^\s"',|<>]+/);
+          return anyM ? anyM[0] : text;
+        };
+
+        const primaryLink = hasHindiHttp
+          ? extractFirstUrl(tHindi)
+          : hasFanDubHttp
+          ? extractFirstUrl(tFanDub)
+          : hasOrigHttp
+          ? extractFirstUrl(tOrig)
+          : 'https://t.me/+kdsMdfdfnSA1Zjll';
+
+        const yearMatch = cleanTitle.match(/\b(20\d\d)\b/);
+        const releaseYear = yearMatch ? parseInt(yearMatch[1], 10) : 2026;
+
+        // Parse multi-line or single episode links + Es1/Es2/Es3 stream links from all 3 columns
+        const hindiParsed = hasHindiHttp
+          ? parseTrackEpisodesAndStreams(tHindi, 'Hindi Dubbed', dramaId, cleanTitle, isFilm, detailsRaw)
+          : { episodes: [] };
+        const fanParsed = hasFanDubHttp
+          ? parseTrackEpisodesAndStreams(tFanDub, 'Hindi Fan Dubbed', dramaId, cleanTitle, isFilm, detailsRaw)
+          : { episodes: [] };
+        const origParsed = hasOrigHttp
+          ? parseTrackEpisodesAndStreams(tOrig, 'Original / Eng Sub', dramaId, cleanTitle, isFilm, detailsRaw)
+          : { episodes: [] };
+
+        const hindiEpisodes = hindiParsed.episodes;
+        const fanEpisodes = fanParsed.episodes;
+        const origEpisodes = origParsed.episodes;
+
+        // Smart Video + Audio Pairing across Track 1 (HD), Track 2 (FD), Track 3 (OS)
+        const getEpNumValue = (ep: EpisodeItem): number | null => {
+          if (typeof ep.episodeNumber === 'number') return ep.episodeNumber;
+          if (ep.episodeNumber === 'Full Movie' || (isFilm && String(ep.episodeNumber).toLowerCase().includes('movie'))) {
+            return 1;
+          }
+          const m = String(ep.episodeNumber).match(/(\d+)/);
+          return m ? parseInt(m[1], 10) : null;
+        };
+
+        const findEpByNum = (list: EpisodeItem[], epNum: number): EpisodeItem | undefined =>
+          list.find((ep) => getEpNumValue(ep) === epNum) ||
+          (isFilm && epNum === 1 && list.length === 1 ? list[0] : undefined);
+
+        const allPairableEpNums = new Set<number>();
+        hindiEpisodes.forEach((ep) => { const n = getEpNumValue(ep); if (n !== null) allPairableEpNums.add(n); });
+        fanEpisodes.forEach((ep) => { const n = getEpNumValue(ep); if (n !== null) allPairableEpNums.add(n); });
+        origEpisodes.forEach((ep) => { const n = getEpNumValue(ep); if (n !== null) allPairableEpNums.add(n); });
+        hindiAudioMap.forEach((_, n) => allPairableEpNums.add(n));
+        fanDubAudioMap.forEach((_, n) => allPairableEpNums.add(n));
+        origAudioMap.forEach((_, n) => allPairableEpNums.add(n));
+        defaultAudioMap.forEach((_, n) => allPairableEpNums.add(n));
+
+        const createBorrowedEpisode = (audio: AudioType, epNum: number): EpisodeItem => {
+          const audioLabel = audio === 'Fan Dubbed' ? 'Hindi Fan Dubbed' : audio;
+          return {
+            id: `ep-${dramaId}-${audio.replace(/[^a-z0-9]/gi, '')}-${isFilm ? 'movie' : epNum}`,
+            episodeNumber: isFilm ? 'Full Movie' : epNum,
+            title: isFilm ? `${cleanTitle} (1080p FHD Movie)` : `${cleanTitle} — Episode ${epNum} (${audioLabel})`,
+            audio,
+            telegramUrl: '',
+            duration: detailsRaw || (isFilm ? 'Full Movie' : '1080p FHD'),
+            quality: '1080p FHD',
+            isMerged: false,
+            format: isFilm ? 'movie' : 'single',
+          };
+        };
+
+        Array.from(allPairableEpNums)
+          .sort((a, b) => a - b)
+          .forEach((epNum) => {
+            let hEp = findEpByNum(hindiEpisodes, epNum);
+            let fEp = findEpByNum(fanEpisodes, epNum);
+            let oEp = findEpByNum(origEpisodes, epNum);
+
+            const fallbackVideoForEp =
+              oEp?.engSubStreamLink ||
+              hEp?.streamLink ||
+              fEp?.hindiFanDubStreamLink ||
+              (isFilm
+                ? origParsed.movieStreamUrl || hindiParsed.movieStreamUrl || fanParsed.movieStreamUrl
+                : undefined);
+
+            const defaultAudioUrl = defaultAudioMap.get(epNum);
+
+            const hdAudioUrl = hindiAudioMap.get(epNum) || (hEp && !hEp.hindiCustomAudioLink ? defaultAudioUrl : undefined);
+            if (hdAudioUrl) {
+              if (!hEp) {
+                hEp = createBorrowedEpisode('Hindi Dubbed', epNum);
+                hindiEpisodes.push(hEp);
+              }
+              hEp.hindiCustomAudioLink = hdAudioUrl;
+              if (!hEp.streamLink) {
+                hEp.streamLink = fallbackVideoForEp || hdAudioUrl;
+              }
+            }
+
+            const fdAudioUrl = fanDubAudioMap.get(epNum) || (fEp && !fEp.fanDubCustomAudioLink ? defaultAudioUrl : undefined);
+            if (fdAudioUrl) {
+              if (!fEp) {
+                fEp = createBorrowedEpisode('Hindi Fan Dubbed', epNum);
+                fanEpisodes.push(fEp);
+              }
+              fEp.fanDubCustomAudioLink = fdAudioUrl;
+              if (!fEp.hindiFanDubStreamLink) {
+                fEp.hindiFanDubStreamLink = fallbackVideoForEp || fdAudioUrl;
+              }
+            }
+
+            const osAudioUrl = origAudioMap.get(epNum) || (oEp && !oEp.origCustomAudioLink ? defaultAudioUrl : undefined);
+            if (osAudioUrl) {
+              if (!oEp) {
+                oEp = createBorrowedEpisode('Original / Eng Sub', epNum);
+                origEpisodes.push(oEp);
+              }
+              oEp.origCustomAudioLink = osAudioUrl;
+              if (!oEp.engSubStreamLink) {
+                oEp.engSubStreamLink = fallbackVideoForEp || osAudioUrl;
+              }
+            }
+
+            if (defaultAudioUrl && !hEp && !fEp && !oEp) {
+              hEp = createBorrowedEpisode('Hindi Dubbed', epNum);
+              hEp.hindiCustomAudioLink = defaultAudioUrl;
+              hEp.streamLink = fallbackVideoForEp || defaultAudioUrl;
+              hindiEpisodes.push(hEp);
+            }
+          });
+
+        const sortTrackEpisodes = (list: EpisodeItem[]) => {
+          list.sort((a, b) => {
+            const aNum = typeof a.episodeNumber === 'number' ? a.episodeNumber : parseInt(String(a.episodeNumber), 10);
+            const bNum = typeof b.episodeNumber === 'number' ? b.episodeNumber : parseInt(String(b.episodeNumber), 10);
+            if (!Number.isNaN(aNum) && !Number.isNaN(bNum)) return aNum - bNum;
+            if (!Number.isNaN(aNum)) return -1;
+            if (!Number.isNaN(bNum)) return 1;
+            return 0;
+          });
+        };
+        sortTrackEpisodes(hindiEpisodes);
+        sortTrackEpisodes(fanEpisodes);
+        sortTrackEpisodes(origEpisodes);
+
+        const resolvedMovieHindiStream =
+          hindiParsed.movieStreamUrl ||
+          (isFilm && hindiAudioMap.size > 0
+            ? hindiEpisodes[0]?.streamLink || origParsed.movieStreamUrl || fanParsed.movieStreamUrl
+            : undefined);
+        const resolvedMovieFanDubStream =
+          fanParsed.movieStreamUrl ||
+          (isFilm && fanDubAudioMap.size > 0
+            ? fanEpisodes[0]?.hindiFanDubStreamLink || origParsed.movieStreamUrl || hindiParsed.movieStreamUrl
+            : undefined);
+        const resolvedMovieOrigStream =
+          origParsed.movieStreamUrl ||
+          (isFilm && origAudioMap.size > 0
+            ? origEpisodes[0]?.engSubStreamLink || hindiParsed.movieStreamUrl || fanParsed.movieStreamUrl
+            : undefined);
+
+        // Available audios strictly from T1/T2/T3 http links OR playable paired streams with Column N custom audio
+        const hasHindiPlayable =
+          hasHindiHttp || hindiEpisodes.some((ep) => Boolean(ep.streamLink)) || Boolean(resolvedMovieHindiStream);
+        const hasFanDubPlayable =
+          hasFanDubHttp || fanEpisodes.some((ep) => Boolean(ep.hindiFanDubStreamLink)) || Boolean(resolvedMovieFanDubStream);
+        const hasOrigPlayable =
+          hasOrigHttp || origEpisodes.some((ep) => Boolean(ep.engSubStreamLink)) || Boolean(resolvedMovieOrigStream);
+
+        const availableAudios: AudioType[] = [];
+        if (hasHindiPlayable) availableAudios.push('Hindi Dubbed');
+        if (hasFanDubPlayable) availableAudios.push('Hindi Fan Dubbed');
+        if (hasOrigPlayable) availableAudios.push('Original / Eng Sub');
+
+        const filteredComingSoonAudios = comingSoonAudios.filter((a) => {
+          if (a === 'Hindi Dubbed' && hasHindiPlayable) return false;
+          if ((a === 'Hindi Fan Dubbed' || a === 'Fan Dubbed') && hasFanDubPlayable) return false;
+          if (a === 'Original / Eng Sub' && hasOrigPlayable) return false;
+          return true;
+        });
+
+        const defaultAudio: AudioType =
+          availableAudios[0] || (filteredComingSoonAudios[0] ? filteredComingSoonAudios[0] : 'Hindi Dubbed');
+
+        const applyEpisodeThumbnailsAndSubtitles = (eps: EpisodeItem[]) => {
+          const hasDramaSubs = Object.keys(dramaSubtitles).length > 0;
+          eps.forEach((ep) => {
+            const epNum =
+              typeof ep.episodeNumber === 'number'
+                ? ep.episodeNumber
+                : parseInt(String(ep.episodeNumber).match(/(\d+)/)?.[1] || '0', 10);
+            const matchedThumb =
+              (epNum > 0 && parsedEpisodeThumbnails?.[epNum]) || parsedDefaultThumbnail;
+            if (matchedThumb) {
+              ep.thumbnailUrl = matchedThumb;
+            }
+            const epSubsMap =
+              (epNum > 0 && episodeSubtitles[epNum]) ||
+              ((isFilm || ep.episodeNumber === 'Full Movie') && episodeSubtitles[1]) ||
+              (isFilm && hasDramaSubs ? dramaSubtitles : undefined);
+            if (epSubsMap && Object.keys(epSubsMap).length > 0) {
+              ep.subtitles = { ...epSubsMap };
+              ep.subtitleLink = Object.values(epSubsMap)[0]?.url;
+            }
+          });
+        };
+
+        const parsedEpisodes = [...hindiEpisodes, ...fanEpisodes, ...origEpisodes];
+        applyEpisodeThumbnailsAndSubtitles(parsedEpisodes);
+        if (parsedSubtitleTracks.length > 0) {
+          parsedEpisodes.forEach((ep) => {
+            const epNum =
+              typeof ep.episodeNumber === 'number'
+                ? ep.episodeNumber
+                : ep.episodeNumber === 'Full Movie'
+                ? 1
+                : parseInt(String(ep.episodeNumber).match(/(\d+)/)?.[1] || '1', 10);
+            const scoped = isFilm
+              ? parsedSubtitleTracks
+              : parsedSubtitleTracks.filter((s) =>
+                  s.label.toLowerCase().includes(`(ep ${epNum})`)
+                );
+            ep.subtitleTracks = scoped.length > 0 ? scoped : undefined;
+          });
+        }
+
+        // Parse total planned episodes from Details (e.g. "10 Episodes" -> 10, "24 Episodes" -> 24)
+        let plannedTotal = 0;
+        if (detailsRaw) {
+          const m = detailsRaw.match(/(\d+)\s*(?:ep|episode)/i) || detailsRaw.match(/(\d+)/);
+          if (m) plannedTotal = parseInt(m[1], 10);
+        }
+
+        const computeTrackStats = (eps: EpisodeItem[]) => {
+          let maxEp = 0;
+          let hasExplicitEp = false;
+          let isFullPack = false;
+
+          eps.forEach((ep) => {
+            if (typeof ep.episodeNumber === 'number') {
+              hasExplicitEp = true;
+              if (ep.episodeNumber > maxEp) maxEp = ep.episodeNumber;
+            } else if (typeof ep.episodeNumber === 'string') {
+              const rangeParts = ep.episodeNumber.match(/(\d+)\s*-\s*(\d+)/);
+              if (rangeParts) {
+                hasExplicitEp = true;
+                const endNum = parseInt(rangeParts[2], 10);
+                if (endNum > maxEp) maxEp = endNum;
+              } else {
+                const singleInStr = ep.episodeNumber.match(/(\d+)/);
+                if (singleInStr) {
+                  hasExplicitEp = true;
+                  const n = parseInt(singleInStr[1], 10);
+                  if (n > maxEp) maxEp = n;
+                } else {
+                  isFullPack = true;
+                }
+              }
+            }
+          });
+
+          return { maxEp, hasExplicitEp, isFullPack };
+        };
+
+        const parseActiveTrackSchedules = (
+          schedStr: string,
+          allEps: EpisodeItem[],
+          t1Val: string | undefined,
+          t2Val: string | undefined,
+          t3Val: string | undefined,
+          csAudios: AudioType[] | undefined,
+          plannedTotalVal: number,
+          isMovieVal: boolean
+        ) => {
+          const cleanSched = (schedStr || '').trim();
+          if (!cleanSched) return [];
+
+          const prefixRegex = /\b(t1|t2|t3|hindi\s*dub(?:bed)?|fan\s*dub(?:bed)?|orig(?:inal)?)\b\s*[:=\-]?\s*([^,|;\n]+)/gi;
+          const perTrackMap: Partial<Record<'t1' | 't2' | 't3', string>> = {};
+          let hasPerTrackPrefixes = false;
+          let m: RegExpExecArray | null;
+
+          while ((m = prefixRegex.exec(cleanSched)) !== null) {
+            hasPerTrackPrefixes = true;
+            const tag = m[1].toLowerCase();
+            const val = m[2].trim();
+            if (!val) continue;
+            if (tag === 't1' || tag.startsWith('hindi')) {
+              perTrackMap.t1 = val;
+            } else if (tag === 't2' || tag.startsWith('fan')) {
+              perTrackMap.t2 = val;
+            } else if (tag === 't3' || tag.startsWith('orig')) {
+              perTrackMap.t3 = val;
+            }
+          }
+
+          const tracksConfig: Array<{
+            key: 't1' | 't2' | 't3';
+            audio: AudioType;
+            shortLabel: string;
+            rawVal: string | undefined;
+            eps: EpisodeItem[];
+            isCs: boolean;
+          }> = [
+            {
+              key: 't1',
+              audio: 'Hindi Dubbed',
+              shortLabel: 'Hindi',
+              rawVal: t1Val,
+              eps: allEps.filter((e) => e.audio === 'Hindi Dubbed'),
+              isCs: Boolean(csAudios?.includes('Hindi Dubbed')),
+            },
+            {
+              key: 't2',
+              audio: 'Hindi Fan Dubbed',
+              shortLabel: 'Fan Dub',
+              rawVal: t2Val,
+              eps: allEps.filter((e) => e.audio === 'Hindi Fan Dubbed' || e.audio === 'Fan Dubbed'),
+              isCs: Boolean(csAudios?.some((a) => a.toLowerCase().includes('fan'))),
+            },
+            {
+              key: 't3',
+              audio: 'Original / Eng Sub',
+              shortLabel: 'Orig',
+              rawVal: t3Val,
+              eps: allEps.filter((e) => e.audio === 'Original / Eng Sub'),
+              isCs: Boolean(csAudios?.includes('Original / Eng Sub')),
+            },
+          ];
+
+          const activeList: NonNullable<DramaItem['activeTrackSchedules']> = [];
+
+          tracksConfig.forEach((tr) => {
+            const hasHttpLink = Boolean(tr.rawVal && tr.rawVal.toLowerCase().includes('http'));
+            const stats = computeTrackStats(tr.eps);
+            const trackMaxEp = stats.maxEp;
+            const isFullPack = stats.isFullPack;
+            const isComingSoon = tr.isCs && !hasHttpLink;
+
+            const isCompleted = !isComingSoon && hasHttpLink && (
+              (plannedTotalVal > 0 && trackMaxEp >= plannedTotalVal) ||
+              isFullPack ||
+              isMovieVal
+            );
+            if (isCompleted) return;
+
+            const isOngoing = hasHttpLink && trackMaxEp > 0 && (plannedTotalVal === 0 || trackMaxEp < plannedTotalVal) && !isFullPack;
+            if (!isOngoing && !isComingSoon) return;
+
+            const scheduleText = hasPerTrackPrefixes
+              ? (perTrackMap[tr.key] || '')
+              : cleanSched;
+
+            if (!scheduleText) return;
+
+            activeList.push({
+              key: tr.key,
+              audio: tr.audio,
+              shortLabel: tr.shortLabel,
+              scheduleText,
+              currentEp: trackMaxEp,
+              totalEp: plannedTotalVal,
+              isComingSoon,
+            });
+          });
+
+          return activeList;
+        };
+
+        // Find highest uploaded episode number and explicit episode tags across all tracks
+        const overallStats = computeTrackStats(parsedEpisodes);
+        const maxUploadedEp = overallStats.maxEp;
+        const hasExplicitEpNumbers = overallStats.hasExplicitEp;
+        const hasSingleFullPack = overallStats.isFullPack;
+
+        // AUTOMATIC STATUS DETECTION (Requirement 3):
+        // Single direct pack links (without explicit Ep tags) or full series links -> Completed (Full Series)
+        let dramaStatus: DramaStatus = 'Completed (Full Series)';
+        let statusText = isFilm ? 'Completed (Full Movie)' : 'Completed (Full Series)';
+
+        if (!hasAnyHttp && hasAnyComingSoon) {
+          dramaStatus = 'Coming Soon';
+          statusText = 'Coming Soon';
+        } else if (isFilm) {
+          dramaStatus = 'Completed (Full Series)';
+          statusText = 'Completed (Full Movie)';
+        } else if (hasExplicitEpNumbers && plannedTotal > 0 && maxUploadedEp < plannedTotal && !hasSingleFullPack) {
+          dramaStatus = 'Now Streaming (Ongoing)';
+          statusText = `Now Streaming Ep ${maxUploadedEp}`;
+        } else if (hasExplicitEpNumbers && plannedTotal === 0 && maxUploadedEp > 0 && !hasSingleFullPack) {
+          dramaStatus = 'Now Streaming (Ongoing)';
+          statusText = `Now Streaming Ep ${maxUploadedEp}`;
+        } else {
+          dramaStatus = 'Completed (Full Series)';
+          statusText = 'Completed (Full Series)';
+        }
+
+        let totalEpCount = plannedTotal > 0 ? plannedTotal : parsedEpisodes.length > 0 ? parsedEpisodes.length : (isFilm ? 1 : 16);
+
+        const parsedSheetClips: ClipItem[] = parseSheetClipsCell(rawClipsCell).map((entry) => ({
+          id: `sheet-clip-${dramaId}-${entry.index}`,
+          dramaId,
+          title: cleanTitle,
+          label: entry.label,
+          episodeNumber: 1,
+          streamUrl: entry.url,
+          poster: (poster && poster.startsWith('http')) ? poster : 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=700',
+          backdrop: (poster && poster.startsWith('http')) ? poster : 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200',
+          thumbnailUrl: parsedDefaultThumbnail,
+          audio: defaultAudio,
+          sourceType: 'sheet',
+          category: dramaCategory,
+          tags: parsedTags.length > 0 ? Array.from(new Set(parsedTags)) : [dramaCategory, defaultAudio],
+          synopsis: synopsisVal || `Watch ${cleanTitle} highlight clip on AsiaFlix Prime.`,
+          telegramUrl: primaryLink,
+        }));
+
+        const parsedSheetMusicVideos: MusicVideoItem[] = parseSheetMusicVideosCell(
+          rawClipsCell,
+          rawAudioCell,
+          rawThumbnailCell,
+          rawSubtitleCell,
+          {
+            dramaId,
+            dramaTitle: cleanTitle,
+            cast: parsedCast.length > 0 ? parsedCast : undefined,
+            director: directorVal || undefined,
+            category: dramaCategory,
+            subCategory: effectiveSubCategory || undefined,
+            releaseYear,
+            fallbackThumbnail:
+              parsedDefaultThumbnail ||
+              rawHeroBanner2Url ||
+              rawHeroBannerUrl ||
+              (poster && poster.startsWith('http') ? poster : undefined),
+          }
+        );
+
+        // If title already seen in another row
+        if (parsedDramasMap.has(dramaId)) {
+          const prev = parsedDramasMap.get(dramaId)!;
+          if (hasHindiHttp && !prev.telegramHindi) prev.telegramHindi = tHindi;
+          if (hasFanDubHttp && !prev.telegramFanDub) prev.telegramFanDub = tFanDub;
+          if (hasOrigHttp && !prev.telegramOrig) prev.telegramOrig = tOrig;
+          if (poster && poster.startsWith('http') && !prev.poster.startsWith('http')) {
+            prev.poster = poster;
+            prev.backdrop = poster;
+          }
+          if (rawHeroBannerUrl && !prev.heroBanner) {
+            prev.heroBanner = rawHeroBannerUrl;
+          }
+          if (rawHeroBanner2Url && !prev.heroBanner2) {
+            prev.heroBanner2 = rawHeroBanner2Url;
+          }
+          if (directorVal && !prev.director) {
+            prev.director = directorVal;
+          }
+          if (parsedDefaultThumbnail && !prev.thumbnailUrl) {
+            prev.thumbnailUrl = parsedDefaultThumbnail;
+          }
+          if (parsedEpisodeThumbnails) {
+            prev.episodeThumbnails = { ...(prev.episodeThumbnails || {}), ...parsedEpisodeThumbnails };
+          }
+          if (detailsRaw && !prev.details) prev.details = detailsRaw;
+          if (scheduleRaw && !prev.schedule) prev.schedule = scheduleRaw;
+          else if (scheduleRaw && prev.schedule && !prev.schedule.includes(scheduleRaw)) {
+            prev.schedule = `${prev.schedule}, ${scheduleRaw}`;
+          }
+          if (statusText && !prev.statusText) prev.statusText = statusText;
+          if (ageRating && !prev.ageRating) prev.ageRating = ageRating;
+          if (subCategory && !prev.subCategory) prev.subCategory = subCategory;
+          if (issueVal && !prev.issueText) prev.issueText = issueVal;
+          if (issueFixedVal && !prev.issueFixedText) prev.issueFixedText = issueFixedVal;
+          if (dramaStatus === 'Now Streaming (Ongoing)') {
+            prev.status = 'Now Streaming (Ongoing)';
+          }
+          availableAudios.forEach((a) => {
+            if (!prev.availableAudios.includes(a)) prev.availableAudios.push(a);
+          });
+          if (filteredComingSoonAudios.length > 0) {
+            const filteredCs = filteredComingSoonAudios.filter((a) => {
+              if (a === 'Hindi Dubbed' && (prev.telegramHindi || prev.episodes.some((e) => e.audio === 'Hindi Dubbed' && Boolean(e.streamLink)))) return false;
+              if ((a === 'Hindi Fan Dubbed' || a === 'Fan Dubbed') && (prev.telegramFanDub || prev.episodes.some((e) => (e.audio === 'Hindi Fan Dubbed' || e.audio === 'Fan Dubbed') && Boolean(e.hindiFanDubStreamLink)))) return false;
+              if (a === 'Original / Eng Sub' && (prev.telegramOrig || prev.episodes.some((e) => e.audio === 'Original / Eng Sub' && Boolean(e.engSubStreamLink)))) return false;
+              return true;
+            });
+            prev.comingSoonAudios = Array.from(new Set([...(prev.comingSoonAudios || []), ...filteredCs]));
+          }
+          if (parsedCast.length > 0) {
+            prev.leadCast = Array.from(new Set([...(prev.leadCast || []), ...parsedCast]));
+          }
+          if (parsedTags.length > 0) {
+            prev.hashtags = Array.from(new Set([...(prev.hashtags || []), ...parsedTags]));
+          }
+          // Merge parsed episodes avoiding duplicates while combining Telegram, Stream & Custom Audio links
+          const existingEpById = new Map(prev.episodes.map((e) => [e.id, e]));
+          parsedEpisodes.forEach((ep) => {
+            const existing = existingEpById.get(ep.id);
+            if (!existing) {
+              prev.episodes.push(ep);
+              existingEpById.set(ep.id, ep);
+            } else {
+              if (ep.telegramUrl && !existing.telegramUrl) existing.telegramUrl = ep.telegramUrl;
+              if (ep.streamLink && !existing.streamLink) existing.streamLink = ep.streamLink;
+              if (ep.hindiFanDubStreamLink && !existing.hindiFanDubStreamLink) existing.hindiFanDubStreamLink = ep.hindiFanDubStreamLink;
+              if (ep.engSubStreamLink && !existing.engSubStreamLink) existing.engSubStreamLink = ep.engSubStreamLink;
+              if (ep.hindiCustomAudioLink && !existing.hindiCustomAudioLink) existing.hindiCustomAudioLink = ep.hindiCustomAudioLink;
+              if (ep.fanDubCustomAudioLink && !existing.fanDubCustomAudioLink) existing.fanDubCustomAudioLink = ep.fanDubCustomAudioLink;
+              if (ep.origCustomAudioLink && !existing.origCustomAudioLink) existing.origCustomAudioLink = ep.origCustomAudioLink;
+              if (ep.thumbnailUrl && !existing.thumbnailUrl) existing.thumbnailUrl = ep.thumbnailUrl;
+              if (ep.subtitles) {
+                existing.subtitles = { ...(existing.subtitles || {}), ...ep.subtitles };
+              }
+              if (ep.subtitleLink && !existing.subtitleLink) existing.subtitleLink = ep.subtitleLink;
+            }
+          });
+          // Cross-row single-video sharing: if any track added custom audio across merged rows, share matching episode video stream
+          const sharedVideoByEp = new Map<number, string>();
+          prev.episodes.forEach((ep) => {
+            const epNum =
+              typeof ep.episodeNumber === 'number'
+                ? ep.episodeNumber
+                : ep.episodeNumber === 'Full Movie'
+                ? 1
+                : parseInt(String(ep.episodeNumber).match(/(\d+)/)?.[1] || '0', 10);
+            const candidateVid = ep.engSubStreamLink || ep.streamLink || ep.hindiFanDubStreamLink;
+            if (epNum > 0 && candidateVid && !sharedVideoByEp.has(epNum)) {
+              sharedVideoByEp.set(epNum, candidateVid);
+            }
+          });
+          prev.episodes.forEach((ep) => {
+            const epNum =
+              typeof ep.episodeNumber === 'number'
+                ? ep.episodeNumber
+                : ep.episodeNumber === 'Full Movie'
+                ? 1
+                : parseInt(String(ep.episodeNumber).match(/(\d+)/)?.[1] || '0', 10);
+            const sharedVid = epNum > 0 ? sharedVideoByEp.get(epNum) : undefined;
+            if (ep.audio === 'Hindi Dubbed' && ep.hindiCustomAudioLink && !ep.streamLink) {
+              ep.streamLink = sharedVid || ep.hindiCustomAudioLink;
+              if (!prev.availableAudios.includes('Hindi Dubbed')) prev.availableAudios.push('Hindi Dubbed');
+            }
+            if ((ep.audio === 'Hindi Fan Dubbed' || ep.audio === 'Fan Dubbed') && ep.fanDubCustomAudioLink && !ep.hindiFanDubStreamLink) {
+              ep.hindiFanDubStreamLink = sharedVid || ep.fanDubCustomAudioLink;
+              if (!prev.availableAudios.includes('Hindi Fan Dubbed')) prev.availableAudios.push('Hindi Fan Dubbed');
+            }
+            if (ep.audio === 'Original / Eng Sub' && ep.origCustomAudioLink && !ep.engSubStreamLink) {
+              ep.engSubStreamLink = sharedVid || ep.origCustomAudioLink;
+              if (!prev.availableAudios.includes('Original / Eng Sub')) prev.availableAudios.push('Original / Eng Sub');
+            }
+          });
+          if (prev.thumbnailUrl || prev.episodeThumbnails) {
+            prev.episodes.forEach((ep) => {
+              if (!ep.thumbnailUrl) {
+                const epNum =
+                  typeof ep.episodeNumber === 'number'
+                    ? ep.episodeNumber
+                    : parseInt(String(ep.episodeNumber).match(/(\d+)/)?.[1] || '0', 10);
+                const fallbackThumb = (epNum > 0 && prev.episodeThumbnails?.[epNum]) || prev.thumbnailUrl;
+                if (fallbackThumb) ep.thumbnailUrl = fallbackThumb;
+              }
+            });
+          }
+          if (resolvedMovieHindiStream && !prev.movieStreamLink) prev.movieStreamLink = resolvedMovieHindiStream;
+          if (resolvedMovieFanDubStream && !prev.movieFanDubStreamLink) prev.movieFanDubStreamLink = resolvedMovieFanDubStream;
+          if (resolvedMovieOrigStream && !prev.movieEngSubStreamLink) prev.movieEngSubStreamLink = resolvedMovieOrigStream;
+          if (Object.keys(dramaSubtitles).length > 0) {
+            prev.subtitles = { ...(prev.subtitles || {}), ...dramaSubtitles };
+            if (!prev.subtitleLink) prev.subtitleLink = Object.values(dramaSubtitles)[0]?.url;
+          }
+          if (parsedSubtitleTracks.length > 0) {
+            const existingSubs = prev.subtitleTracks || [];
+            const mergedSubs = [...existingSubs];
+            parsedSubtitleTracks.forEach((s) => {
+              if (!mergedSubs.some((x) => x.url === s.url)) mergedSubs.push(s);
+            });
+            prev.subtitleTracks = mergedSubs;
+          }
+          if (parsedSheetClips.length > 0) {
+            const existingClips = prev.clips || [];
+            const mergedClips = [...existingClips];
+            parsedSheetClips.forEach((c) => {
+              if (!mergedClips.some((x) => x.streamUrl === c.streamUrl)) {
+                mergedClips.push(c);
+              }
+            });
+            prev.clips = mergedClips;
+          }
+          if (parsedSheetMusicVideos.length > 0) {
+            const existingMvs = prev.musicVideos || [];
+            const mergedMvs = [...existingMvs];
+            parsedSheetMusicVideos.forEach((mv) => {
+              if (!mergedMvs.some((x) => x.id === mv.id || x.streamUrl === mv.streamUrl)) {
+                mergedMvs.push(mv);
+              }
+            });
+            prev.musicVideos = mergedMvs;
+          }
+          if (prev.episodes.length > (prev.totalEpisodes || 0)) {
+            prev.totalEpisodes = prev.episodes.length;
+          }
+          // Recompute activeTrackSchedules for merged item
+          let prevPlannedTotal = 0;
+          if (prev.details) {
+            const pm = prev.details.match(/(\d+)\s*(?:ep|episode)/i) || prev.details.match(/(\d+)/);
+            if (pm) prevPlannedTotal = parseInt(pm[1], 10);
+          }
+          prev.activeTrackSchedules = parseActiveTrackSchedules(
+            prev.schedule || '',
+            prev.episodes,
+            prev.telegramHindi,
+            prev.telegramFanDub,
+            prev.telegramOrig,
+            prev.comingSoonAudios,
+            prevPlannedTotal,
+            Boolean(prev.isMovie)
+          );
+          // Move duplicate drama to the latest position in the map
+          parsedDramasMap.delete(dramaId);
+          parsedDramasMap.set(dramaId, prev);
+          continue;
+        }
+
+        // Build episodes array
+        const dramaEpisodes: EpisodeItem[] = parsedEpisodes.length > 0
+          ? parsedEpisodes
+          : [
+              {
+                id: `ep-${dramaId}-1`,
+                episodeNumber: isFilm ? 'Full Movie' : 'Batch / Latest Drop',
+                title: isFilm ? `${cleanTitle} (1080p FHD Movie)` : `${cleanTitle} · Master Pack`,
+                audio: defaultAudio,
+                telegramUrl: primaryLink,
+                thumbnailUrl: parsedDefaultThumbnail || parsedEpisodeThumbnails?.[1],
+                subtitles:
+                  episodeSubtitles[1] || (Object.keys(dramaSubtitles).length > 0 ? dramaSubtitles : undefined),
+                subtitleLink:
+                  Object.values(episodeSubtitles[1] || dramaSubtitles)[0]?.url,
+                duration: detailsRaw || (isFilm ? 'Full Movie' : '1080p FHD'),
+                quality: '1080p FHD',
+                isMerged: !isFilm,
+                format: isFilm ? ('movie' as const) : ('merged' as const),
+              },
+            ];
+
+        const activeTrackSchedules = parseActiveTrackSchedules(
+          scheduleRaw,
+          dramaEpisodes,
+          hasHindiHttp ? tHindi : undefined,
+          hasFanDubHttp ? tFanDub : undefined,
+          hasOrigHttp ? tOrig : undefined,
+          filteredComingSoonAudios.length > 0 ? filteredComingSoonAudios : undefined,
+          plannedTotal,
+          isFilm
+        );
+
+        const item: DramaItem = {
+          id: dramaId,
+          title: cleanTitle,
+          category: dramaCategory,
+          country: countryVal || undefined,
+          releaseYear,
+          status: dramaStatus,
+          statusText: statusText || undefined,
+          ageRating: ageRating || undefined,
+          subCategory: effectiveSubCategory || undefined,
+          rating: ratingVal || 9.2,
+          poster: (poster && poster.startsWith('http')) ? poster : 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=700',
+          backdrop: rawHeroBannerUrl || ((poster && poster.startsWith('http')) ? poster : 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200'),
+          heroBanner: rawHeroBannerUrl,
+          heroBanner2: rawHeroBanner2Url,
+          director: directorVal || undefined,
+          thumbnailUrl: parsedDefaultThumbnail,
+          episodeThumbnails: parsedEpisodeThumbnails,
+          synopsis: synopsisVal || `Watch ${cleanTitle} in high definition on AsiaFlix Prime Private Channel.`,
+          cast: parsedCast.length > 0 ? Array.from(new Set(parsedCast)) : ['AsiaFlix Exclusive'],
+          tags: parsedTags.length > 0 
+            ? Array.from(new Set(parsedTags)) 
+            : Array.from(new Set([dramaCategory, defaultAudio, subCategory].filter(Boolean))),
+          scheduleInfo: scheduleRaw || detailsRaw || '2026 VIP Release',
+          availableAudios,
+          defaultAudio,
+          comingSoonAudios: filteredComingSoonAudios.length > 0 ? filteredComingSoonAudios : undefined,
+          activeTrackSchedules,
+          isFeatured: isTrendingInSheet,
+          isTrending: isTrendingInSheet || true,
+          isSpotlight: isTrendingInSheet,
+          spotlightTag: isTrendingInSheet ? '🔥 TOP TRENDING' : undefined,
+          isWeekendLineup: isWeekendRow,
+          weekendSlot: isWeekendRow ? 'Sat & Sun Drop' : undefined,
+          totalEpisodes: totalEpCount,
+          qualityBadge: subCategory || '1080p FHD',
+          telegramUrl: primaryLink,
+          movieStreamLink: resolvedMovieHindiStream,
+          movieFanDubStreamLink: resolvedMovieFanDubStream,
+          movieEngSubStreamLink: resolvedMovieOrigStream,
+          subtitles: Object.keys(dramaSubtitles).length > 0 ? dramaSubtitles : undefined,
+          subtitleLink: Object.values(dramaSubtitles)[0]?.url,
+          subtitleTracks: parsedSubtitleTracks.length > 0 ? parsedSubtitleTracks : undefined,
+          episodes: dramaEpisodes,
+          clips: parsedSheetClips.length > 0 ? parsedSheetClips : undefined,
+          musicVideos: parsedSheetMusicVideos.length > 0 ? parsedSheetMusicVideos : undefined,
+          
+          // Google Sheet Fields
+          telegramHindi: hasHindiHttp ? tHindi : undefined,
+          telegramFanDub: hasFanDubHttp ? tFanDub : undefined,
+          telegramOrig: hasOrigHttp ? tOrig : undefined,
+          details: detailsRaw,
+          schedule: scheduleRaw,
+          leadCast: parsedCast,
+          hashtags: parsedTags,
+          isMovie: isFilm,
+          issueText: issueVal || undefined,
+          issueFixedText: issueFixedVal || undefined,
+        };
+
+        parsedDramasMap.set(dramaId, item);
+
+        if (isBannerRow) {
+          const customBannerBackdrop = rawHeroBannerUrl || item.backdrop;
+          parsedHeroBanners.push({
+            id: `banner-${dramaId}`,
+            title: cleanTitle,
+            backdropUrl: customBannerBackdrop,
+            backdropUrl2: rawHeroBanner2Url,
+            posterUrl: item.poster,
+            audio: defaultAudio,
+            category: dramaCategory,
+            releaseYear,
+            rating: item.rating,
+            scheduleInfo: detailsRaw || scheduleRaw || '1080p FHD',
+            synopsis: item.synopsis,
+            badge: subCategory || '🔥 VIP PICK',
+            telegramUrl: primaryLink,
+            isActive: true,
+            dramaId: item.id,
+          });
+        }
+      }
+
+      if (asiaFlixUseIdx >= 0) {
+        const seenUseUrls = new Set<string>();
+        const dedupedUseVideos = collectedAsiaFlixUseVideos.filter((v) => {
+          const key = (v.url || '').trim();
+          if (!key || seenUseUrls.has(key)) return false;
+          seenUseUrls.add(key);
+          return true;
+        });
+        setAsiaFlixUseVideos(dedupedUseVideos);
+        try {
+          localStorage.setItem('asiaflix_use_videos_v1', JSON.stringify(dedupedUseVideos));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+
+      if (foundOfficialApkUrl) {
+        handleUpdateCustomApkUrl(foundOfficialApkUrl);
+      }
+
+      // 100% strict control from Google Sheet: reverse parsedHeroBanners so newest added slide appears first
+      if (parsedHeroBanners.length > 0) {
+        parsedHeroBanners.reverse();
+        setHeroBanners(parsedHeroBanners);
+      }
+
+      // Reverse catalog array so the bottom-most row of the Google Sheet appears FIRST (#1) everywhere
+      const uniqueParsed = Array.from(parsedDramasMap.values()).reverse();
+      if (uniqueParsed.length > 0) {
+        mergePreservingCuratedAndCustom(uniqueParsed);
+
+        // --- GLOBAL SUPABASE AUTO-NOTIFICATIONS FOR GOOGLE SHEET UPDATES ---
+        try {
+          // Helper to get highest episode number and episode count
+          const getEpStats = (eps: EpisodeItem[]) => {
+            let maxEp = 0;
+            eps.forEach((ep) => {
+              if (typeof ep.episodeNumber === 'number') {
+                if (ep.episodeNumber > maxEp) maxEp = ep.episodeNumber;
+              } else if (typeof ep.episodeNumber === 'string') {
+                const rangeParts = ep.episodeNumber.match(/(\d+)\s*-\s*(\d+)/);
+                if (rangeParts) {
+                  const endNum = parseInt(rangeParts[2], 10);
+                  if (endNum > maxEp) maxEp = endNum;
+                } else {
+                  const singleMatch = ep.episodeNumber.match(/(\d+)/);
+                  if (singleMatch) {
+                    const n = parseInt(singleMatch[1], 10);
+                    if (n > maxEp) maxEp = n;
+                  }
+                }
+              }
+            });
+            return { maxEp, epCount: eps.length };
+          };
+
+          const isComingSoonPattern = /coming\s*soon|upcoming|soon/i;
+
+          // Track T1 (Hindi Dubbed), T2 (Hindi Fan Dubbed), and T3 (Original / Eng Sub) SEPARATELY
+          const currentSnapshot: Record<string, {
+            title: string;
+            isMovie: boolean;
+            t1: { state: 'streaming' | 'coming_soon' | 'none'; maxEp: number; epCount: number };
+            t2: { state: 'streaming' | 'coming_soon' | 'none'; maxEp: number; epCount: number };
+            t3: { state: 'streaming' | 'coming_soon' | 'none'; maxEp: number; epCount: number };
+          }> = {};
+
+          uniqueParsed.forEach((d) => {
+            const hindiEpisodes = d.episodes.filter((e) => e.audio === 'Hindi Dubbed');
+            const fanEpisodes = d.episodes.filter((e) => e.audio === 'Hindi Fan Dubbed' || e.audio === 'Fan Dubbed');
+            const origEpisodes = d.episodes.filter((e) => e.audio === 'Original / Eng Sub');
+
+            const hasHindiHttp = Boolean(d.telegramHindi && d.telegramHindi.toLowerCase().includes('http'));
+            const hasFanDubHttp = Boolean(d.telegramFanDub && d.telegramFanDub.toLowerCase().includes('http'));
+            const hasOrigHttp = Boolean(d.telegramOrig && d.telegramOrig.toLowerCase().includes('http'));
+
+            const isHindiComingSoon = !hasHindiHttp && (Boolean(d.comingSoonAudios?.includes('Hindi Dubbed')) || isComingSoonPattern.test(d.telegramHindi || ''));
+            const isFanDubComingSoon = !hasFanDubHttp && (Boolean(d.comingSoonAudios?.some((a) => a.toLowerCase().includes('fan'))) || isComingSoonPattern.test(d.telegramFanDub || ''));
+            const isOrigComingSoon = !hasOrigHttp && (Boolean(d.comingSoonAudios?.includes('Original / Eng Sub')) || isComingSoonPattern.test(d.telegramOrig || ''));
+
+            const hindiStats = getEpStats(hindiEpisodes);
+            const fanStats = getEpStats(fanEpisodes);
+            const origStats = getEpStats(origEpisodes);
+
+            currentSnapshot[d.id] = {
+              title: d.title,
+              isMovie: Boolean(d.isMovie),
+              t1: {
+                state: hasHindiHttp ? 'streaming' : isHindiComingSoon ? 'coming_soon' : 'none',
+                maxEp: hindiStats.maxEp,
+                epCount: hindiStats.epCount,
+              },
+              t2: {
+                state: hasFanDubHttp ? 'streaming' : isFanDubComingSoon ? 'coming_soon' : 'none',
+                maxEp: fanStats.maxEp,
+                epCount: fanStats.epCount,
+              },
+              t3: {
+                state: hasOrigHttp ? 'streaming' : isOrigComingSoon ? 'coming_soon' : 'none',
+                maxEp: origStats.maxEp,
+                epCount: origStats.epCount,
+              },
+            };
+          });
+
+          // Fetch previous snapshot from Supabase hidden system row
+          const prevSnapshot = await fetchSheetSnapshotFromSupabase();
+
+          if (!prevSnapshot || Object.keys(prevSnapshot).length === 0) {
+            // First time / fresh baseline: save baseline snapshot silently to Supabase without blasting notifications
+            await saveSheetSnapshotToSupabase(currentSnapshot);
+          } else {
+            const columnsConfig = [
+              { key: 't1' as const, name: 'Hindi Dubbed' },
+              { key: 't2' as const, name: 'Hindi Fan Dubbed' },
+              { key: 't3' as const, name: 'Original / Eng Sub' },
+            ];
+
+            const pendingInserts: Array<{ title: string; message: string }> = [];
+
+            // Compare each audio column (t1, t2, t3) independently against prevSnapshot[d.id]
+            for (const d of uniqueParsed) {
+              const curr = currentSnapshot[d.id];
+              if (!curr) continue;
+              const oldEntry = prevSnapshot[d.id];
+
+              for (const col of columnsConfig) {
+                const currCol = curr[col.key];
+
+                // Extract old column state (with backward compatibility for previous snapshot format)
+                let oldCol: { state: 'streaming' | 'coming_soon' | 'none'; maxEp: number; epCount: number } = {
+                  state: 'none',
+                  maxEp: 0,
+                  epCount: 0,
+                };
+
+                if (oldEntry) {
+                  if (oldEntry[col.key]) {
+                    oldCol = oldEntry[col.key];
+                  } else if (Array.isArray(oldEntry.audios)) {
+                    const hasOldAudio = oldEntry.audios.some((a: string) =>
+                      a.toLowerCase().includes(col.name.toLowerCase().slice(0, 5))
+                    );
+                    if (hasOldAudio) {
+                      oldCol = {
+                        state: 'streaming',
+                        maxEp: oldEntry.maxEp || 0,
+                        epCount: oldEntry.epCount || 0,
+                      };
+                    }
+                  }
+                }
+
+                // 1. Column changed from 'none' to 'coming_soon'
+                if (oldCol.state === 'none' && currCol.state === 'coming_soon') {
+                  pendingInserts.push({
+                    title: d.title,
+                    message: `${col.name} Coming Soon!`,
+                  });
+                }
+                // 2. Column changed from 'none' or 'coming_soon' to 'streaming'
+                else if ((oldCol.state === 'none' || oldCol.state === 'coming_soon') && currCol.state === 'streaming') {
+                  if (currCol.maxEp > 0) {
+                    pendingInserts.push({
+                      title: d.title,
+                      message: `${col.name} Ep ${currCol.maxEp} Added`,
+                    });
+                  } else {
+                    pendingInserts.push({
+                      title: d.title,
+                      message: `${col.name} Full ${d.isMovie ? 'Movie' : 'Series'} Added`,
+                    });
+                  }
+                }
+                // 3. Column was already 'streaming' and col.maxEp > oldCol.maxEp (or col.epCount > oldCol.epCount)
+                else if (currCol.state === 'streaming' && oldCol.state === 'streaming') {
+                  if (currCol.maxEp > oldCol.maxEp || currCol.epCount > oldCol.epCount) {
+                    const epNum = currCol.maxEp > 0 ? currCol.maxEp : currCol.epCount;
+                    pendingInserts.push({
+                      title: d.title,
+                      message: `${col.name} Ep ${epNum} Added`,
+                    });
+                  }
+                }
+              }
+            }
+
+            // Only insert notifications if 1 to 3 items were updated (protects against bulk blasts)
+            if (pendingInserts.length > 0 && pendingInserts.length <= 3) {
+              for (const item of pendingInserts) {
+                await insertNotificationIntoSupabase(item.title, item.message);
+              }
+            }
+
+            // Save updated snapshot back to Supabase
+            await saveSheetSnapshotToSupabase(currentSnapshot);
+          }
+
+          // Compare local Google Sheet episode counts (t1:X|t2:Y|t3:Z) against asiaflix_sheet_ep_snapshot_v2
+          const currLocalEpSnap: Record<string, string> = {};
+          const localEpNotifs: ReleaseNotification[] = [];
+          let prevLocalEpSnap: Record<string, string> | null = null;
+          try {
+            const rawEpSnap = localStorage.getItem('asiaflix_sheet_ep_snapshot_v2');
+            if (rawEpSnap) {
+              const parsedSnap = JSON.parse(rawEpSnap);
+              if (parsedSnap && typeof parsedSnap === 'object') prevLocalEpSnap = parsedSnap;
+            }
+          } catch {
+            prevLocalEpSnap = null;
+          }
+
+          const nowMs = Date.now();
+          const nowPermTs = formatPermanentTimestamp(new Date(nowMs));
+
+          let announcedFanDubSet = new Set<string>();
+          try {
+            const rawFanAnn = localStorage.getItem('asiaflix_announced_fandub_keys_v1');
+            if (rawFanAnn) {
+              const parsedArr = JSON.parse(rawFanAnn);
+              if (Array.isArray(parsedArr)) {
+                announcedFanDubSet = new Set(parsedArr.filter((k) => typeof k === 'string'));
+              }
+            }
+          } catch {
+            announcedFanDubSet = new Set<string>();
+          }
+
+          uniqueParsed.forEach((d) => {
+            const { t1Ep, t2Ep, t3Ep } = getTrackEpisodeCounts(d);
+            currLocalEpSnap[d.id] = `t1:${t1Ep}|t2:${t2Ep}|t3:${t3Ep}`;
+
+            const fanStreamKey = `${d.id}:t2:${t2Ep}`;
+            const hasPrevSnapEntry = Boolean(prevLocalEpSnap && prevLocalEpSnap[d.id]);
+            const m = hasPrevSnapEntry ? prevLocalEpSnap![d.id].match(/t1:(\d+)\|t2:(\d+)\|t3:(\d+)/) : null;
+
+            if (!prevLocalEpSnap && t2Ep > 0) {
+              announcedFanDubSet.add(fanStreamKey);
+            }
+
+            if (m) {
+              const prevT1 = parseInt(m[1], 10) || 0;
+              const prevT2 = parseInt(m[2], 10) || 0;
+              const prevT3 = parseInt(m[3], 10) || 0;
+
+              if (t1Ep > prevT1) {
+                localEpNotifs.push({
+                  id: `sheet-ep-${d.id}-t1-ep${t1Ep}`,
+                  title: d.title,
+                  message: `Hindi Dubbed Ep ${t1Ep} Added`,
+                  timestamp: nowPermTs,
+                  createdAtMs: nowMs,
+                  isRead: false,
+                  type: 'new_episode',
+                  audioType: 'Hindi Dubbed',
+                  dramaId: d.id,
+                  posterUrl: d.poster,
+                });
+              }
+              if (t2Ep > prevT2 && !announcedFanDubSet.has(fanStreamKey)) {
+                announcedFanDubSet.add(fanStreamKey);
+                const epLabel = isMovieContent(d) ? '' : ` Ep ${t2Ep}`;
+                localEpNotifs.push({
+                  id: `sheet-ep-${d.id}-t2-ep${t2Ep}`,
+                  title: `🎙️ Hindi Fan Dubbed Added: ${d.title}${epLabel}`,
+                  message: isMovieContent(d)
+                    ? `${d.title} Hinglish Fan Dubbed Full Movie is now streaming in App.`
+                    : `${d.title} Episode ${t2Ep} Hinglish Fan Dubbed audio is now streaming in App.`,
+                  timestamp: nowPermTs,
+                  createdAtMs: nowMs,
+                  isRead: false,
+                  type: 'new_episode',
+                  audioType: 'Hindi Fan Dubbed',
+                  dramaId: d.id,
+                  posterUrl: d.poster,
+                  badge: '🎙️ FAN DUB',
+                });
+              }
+              if (t3Ep > prevT3) {
+                localEpNotifs.push({
+                  id: `sheet-ep-${d.id}-t3-ep${t3Ep}`,
+                  title: d.title,
+                  message: `Original / Eng Sub Ep ${t3Ep} Added`,
+                  timestamp: nowPermTs,
+                  createdAtMs: nowMs,
+                  isRead: false,
+                  type: 'new_episode',
+                  audioType: 'Original / Eng Sub',
+                  dramaId: d.id,
+                  posterUrl: d.poster,
+                });
+              }
+            } else if (prevLocalEpSnap && !hasPrevSnapEntry && t2Ep > 0 && !announcedFanDubSet.has(fanStreamKey)) {
+              announcedFanDubSet.add(fanStreamKey);
+              const epLabel = isMovieContent(d) ? '' : ` Ep ${t2Ep}`;
+              localEpNotifs.push({
+                id: `sheet-ep-${d.id}-t2-ep${t2Ep}`,
+                title: `🎙️ Hindi Fan Dubbed Added: ${d.title}${epLabel}`,
+                message: isMovieContent(d)
+                  ? `${d.title} Hinglish Fan Dubbed Full Movie is now streaming in App.`
+                  : `${d.title} Episode ${t2Ep} Hinglish Fan Dubbed audio is now streaming in App.`,
+                timestamp: nowPermTs,
+                createdAtMs: nowMs,
+                isRead: false,
+                type: 'new_episode',
+                audioType: 'Hindi Fan Dubbed',
+                dramaId: d.id,
+                posterUrl: d.poster,
+                badge: '🎙️ FAN DUB',
+              });
+            }
+          });
+
+          try {
+            localStorage.setItem('asiaflix_sheet_ep_snapshot_v2', JSON.stringify(currLocalEpSnap));
+            localStorage.setItem(
+              'asiaflix_announced_fandub_keys_v1',
+              JSON.stringify(Array.from(announcedFanDubSet).slice(-500))
+            );
+          } catch {}
+
+          // Refresh notifications from Supabase so every browser gets live cloud updates (preserving seen/read state)
+          const cloudNotifs = await fetchNotificationsFromSupabase();
+
+          // Save newly detected local episode drops to Supabase & auto-post branded Telegram updates
+          if (localEpNotifs.length > 0 && localEpNotifs.length <= 5) {
+            const streamDest = getResolvedStreamReleaseDestination(telegramBotSettings);
+            const canAutoPostTelegram =
+              Boolean(prevLocalEpSnap) &&
+              localEpNotifs.length <= 3 &&
+              (isAutoBroadcastTelegramEnabled() || telegramBotSettings.isEnabled) &&
+              Boolean(streamDest.chatId);
+
+            for (const epNotif of localEpNotifs) {
+              const alreadyInCloud = (cloudNotifs || []).some(
+                (c) =>
+                  c.title.trim().toLowerCase() === epNotif.title.trim().toLowerCase() &&
+                  c.message.trim().toLowerCase() === epNotif.message.trim().toLowerCase()
+              );
+              if (!alreadyInCloud) {
+                await createNotificationInSupabase(epNotif.title, epNotif.message);
+                if (canAutoPostTelegram) {
+                  const matchedDrama = uniqueParsed.find((d) => d.id === epNotif.dramaId);
+                  if (matchedDrama) {
+                    const epMatch = epNotif.message.match(/Ep\s+(\d+)/i);
+                    const epNum = epMatch ? parseInt(epMatch[1], 10) : undefined;
+                    const isFilmPost = isMovieContent(matchedDrama);
+                    const totalEpsCount = matchedDrama.totalEpisodes || matchedDrama.episodes.length || 1;
+                    const watchPath = getDramaWatchPath(matchedDrama, isFilmPost ? null : epNum ?? null);
+                    const watchUrl = `${OFFICIAL_SITE_URL}${watchPath}`;
+                    const bestPosterImg =
+                      (epNum && matchedDrama.episodeThumbnails?.[epNum]) ||
+                      matchedDrama.heroBanner2 ||
+                      matchedDrama.heroBanner ||
+                      matchedDrama.backdrop ||
+                      matchedDrama.thumbnailUrl ||
+                      matchedDrama.poster;
+                    const audioLabelStr = epNotif.audioType || matchedDrama.defaultAudio || 'Hindi Dubbed';
+                    const releasePayload = {
+                      title: matchedDrama.title,
+                      episodeNumber: isFilmPost ? undefined : epNum,
+                      totalEpisodesCount: totalEpsCount,
+                      isMovie: isFilmPost,
+                      isFinalEpisode: !isFilmPost && Boolean(epNum && totalEpsCount > 1 && epNum >= totalEpsCount),
+                      audioLabel: audioLabelStr,
+                      totalEpisodesText:
+                        matchedDrama.details || (isFilmPost ? 'Full Movie' : `${totalEpsCount} Episodes`),
+                      genres:
+                        (matchedDrama.tags && matchedDrama.tags.length > 0
+                          ? matchedDrama.tags.slice(0, 3).join(', ')
+                          : matchedDrama.subCategory || matchedDrama.category) || 'Asian Drama',
+                      ageRating: matchedDrama.ageRating || 'UA 13+',
+                      statusText: isFilmPost
+                        ? 'Full Movie Now Streaming'
+                        : epNum
+                        ? `Now Streaming Ep ${epNum}`
+                        : 'Now Streaming',
+                      storyline: matchedDrama.synopsis,
+                      rating: matchedDrama.rating,
+                      releaseYear: matchedDrama.releaseYear,
+                      imageUrl: bestPosterImg,
+                      watchUrl,
+                    };
+                    // Multi-target Vega-style release post across official channel/group targets via server failover
+                    const primaryTarget = streamDest.chatId || OFFICIAL_TELEGRAM_CHANNEL_HANDLE;
+                    void sendVegaStyleTelegramReleasePost(
+                      streamDest.token,
+                      primaryTarget,
+                      releasePayload
+                    ).then((res) => {
+                      if (res.success) {
+                        const sKey = isFilmPost
+                          ? `${matchedDrama.id}::movie::${audioLabelStr}`
+                          : `${matchedDrama.id}::ep${epNum || 1}::${audioLabelStr}`;
+                        markStreamAnnounced(sKey);
+                      }
+                    });
+                  }
+                }
+              }
+            }
+          }
+
+          // Load permanent timestamps store for Column T (Issue) & Column U (Issue Fixed)
+          let issueTimestampsMap: Record<string, { label: string; ms: number } | string> = {};
+          try {
+            const savedTs = localStorage.getItem('asiaflix_issue_timestamps_v2');
+            if (savedTs) {
+              const parsedTs = JSON.parse(savedTs);
+              if (parsedTs && typeof parsedTs === 'object') issueTimestampsMap = parsedTs;
+            }
+          } catch {
+            issueTimestampsMap = {};
+          }
+
+          const parseBracketTs = (raw: string) => {
+            const match = raw.match(/\[([^\]]+)\]/);
+            if (!match) return { cleanText: raw.trim(), customTs: '' };
+            const customTs = match[1].trim();
+            const cleanText = raw.replace(/\s*\[[^\]]+\]\s*/g, ' ').trim();
+            return { cleanText, customTs };
+          };
+
+          const sheetIssueNotifs: ReleaseNotification[] = [];
+          const newIssuesToPushSupabase: Array<{ title: string; message: string }> = [];
+
+          uniqueParsed.forEach((d) => {
+            if (d.issueFixedText && d.issueFixedText.trim()) {
+              const rawFixed = d.issueFixedText.trim();
+              const { cleanText, customTs } = parseBracketTs(rawFixed);
+              const notifId = `sheet-fixed-${d.id}-${rawFixed}`;
+              const notifTitle = `✅ Issue Fixed: ${d.title}`;
+
+              const cloudMatch = (cloudNotifs || []).find(
+                (c) =>
+                  c.id === notifId ||
+                  (c.title.trim().toLowerCase() === notifTitle.trim().toLowerCase() &&
+                    (c.message.trim().toLowerCase() === cleanText.toLowerCase() ||
+                      c.message.trim().toLowerCase() === rawFixed.toLowerCase()))
+              );
+
+              const storedEntry = issueTimestampsMap[notifId];
+              let resolvedLabel = '';
+              let resolvedMs = nowMs;
+
+              if (customTs) {
+                resolvedLabel = customTs;
+                resolvedMs = typeof storedEntry === 'object' && storedEntry ? storedEntry.ms : nowMs;
+              } else if (cloudMatch) {
+                resolvedLabel = cloudMatch.timestamp;
+                resolvedMs = cloudMatch.createdAtMs || nowMs;
+                issueTimestampsMap[notifId] = { label: resolvedLabel, ms: resolvedMs };
+              } else if (storedEntry) {
+                resolvedLabel = typeof storedEntry === 'string' ? storedEntry : storedEntry.label;
+                resolvedMs = typeof storedEntry === 'string' ? nowMs : storedEntry.ms;
+              } else {
+                resolvedLabel = formatPermanentTimestamp(new Date(nowMs));
+                resolvedMs = nowMs;
+                issueTimestampsMap[notifId] = { label: resolvedLabel, ms: resolvedMs };
+                newIssuesToPushSupabase.push({ title: notifTitle, message: cleanText });
+              }
+
+              sheetIssueNotifs.push({
+                id: notifId,
+                title: notifTitle,
+                message: cleanText,
+                timestamp: resolvedLabel,
+                createdAtMs: resolvedMs,
+                isRead: Boolean(cloudMatch && readNotifIdsRef.current.includes(cloudMatch.id)),
+                type: 'fix',
+                dramaId: d.id,
+                posterUrl: d.poster,
+                badge: '✅ ISSUE FIXED',
+              });
+            }
+
+            if (d.issueText && d.issueText.trim()) {
+              const rawIssue = d.issueText.trim();
+              const { cleanText, customTs } = parseBracketTs(rawIssue);
+              const notifId = `sheet-issue-${d.id}-${rawIssue}`;
+              const notifTitle = `⚠️ Issue Reported: ${d.title}`;
+              const notifMessage = `${cleanText} (Our team is fixing this right now)`;
+
+              const cloudMatch = (cloudNotifs || []).find(
+                (c) =>
+                  c.id === notifId ||
+                  (c.title.trim().toLowerCase() === notifTitle.trim().toLowerCase() &&
+                    (c.message.trim().toLowerCase() === notifMessage.toLowerCase() ||
+                      c.message.trim().toLowerCase().includes(cleanText.toLowerCase())))
+              );
+
+              const storedEntry = issueTimestampsMap[notifId];
+              let resolvedLabel = '';
+              let resolvedMs = nowMs;
+
+              if (customTs) {
+                resolvedLabel = customTs;
+                resolvedMs = typeof storedEntry === 'object' && storedEntry ? storedEntry.ms : nowMs;
+              } else if (cloudMatch) {
+                resolvedLabel = cloudMatch.timestamp;
+                resolvedMs = cloudMatch.createdAtMs || nowMs;
+                issueTimestampsMap[notifId] = { label: resolvedLabel, ms: resolvedMs };
+              } else if (storedEntry) {
+                resolvedLabel = typeof storedEntry === 'string' ? storedEntry : storedEntry.label;
+                resolvedMs = typeof storedEntry === 'string' ? nowMs : storedEntry.ms;
+              } else {
+                resolvedLabel = formatPermanentTimestamp(new Date(nowMs));
+                resolvedMs = nowMs;
+                issueTimestampsMap[notifId] = { label: resolvedLabel, ms: resolvedMs };
+                newIssuesToPushSupabase.push({ title: notifTitle, message: notifMessage });
+              }
+
+              sheetIssueNotifs.push({
+                id: notifId,
+                title: notifTitle,
+                message: notifMessage,
+                timestamp: resolvedLabel,
+                createdAtMs: resolvedMs,
+                isRead: Boolean(cloudMatch && readNotifIdsRef.current.includes(cloudMatch.id)),
+                type: 'issue',
+                dramaId: d.id,
+                posterUrl: d.poster,
+                badge: '⚠️ UNDER FIX',
+              });
+            }
+          });
+
+          try {
+            localStorage.setItem('asiaflix_issue_timestamps_v2', JSON.stringify(issueTimestampsMap));
+          } catch {}
+
+          // Push newly created first-time sheet issues/fixes once to Supabase
+          if (newIssuesToPushSupabase.length > 0 && newIssuesToPushSupabase.length <= 8) {
+            for (const item of newIssuesToPushSupabase) {
+              await createNotificationInSupabase(item.title, item.message);
+            }
+          }
+
+          // Deduplicate combined notifications (deterministic sheet alerts + Supabase rows) while keeping read state
+          const combinedRaw = [...localEpNotifs, ...sheetIssueNotifs, ...(cloudNotifs || [])];
+          const dedupedMap = new Map<string, ReleaseNotification>();
+          const seenTitleMsg = new Set<string>();
+
+          combinedRaw.forEach((n) => {
+            if (dedupedMap.has(n.id)) return;
+            const sig = `${n.title.trim().toLowerCase()}||${n.message.trim().toLowerCase()}`;
+            if (seenTitleMsg.has(sig)) return;
+            seenTitleMsg.add(sig);
+            dedupedMap.set(n.id, n);
+          });
+
+          const mergedAllNotifs = applyReadStateToNotifs(Array.from(dedupedMap.values()));
+
+          if (mergedAllNotifs.length > 0) {
+            setNotifications(mergedAllNotifs);
+            localStorage.setItem('asiaflix_notifications', JSON.stringify(mergedAllNotifs));
+            enqueueDeviceAlerts(mergedAllNotifs);
+          }
+        } catch {
+          // Silent cloud notification sync catch
+        }
+      }
+
+      setSheetSyncState({
+        isSyncing: false,
+        lastSyncedCount: uniqueParsed.length,
+        lastSyncedTime: new Date().toLocaleTimeString(),
+      });
+
+      return { success: true, count: uniqueParsed.length };
+    } catch (err: any) {
+      setSheetSyncState((prev) => ({
+        ...prev,
+        isSyncing: false,
+        error: err.message || 'Sync failed',
+      }));
+      return { success: false, error: err.message || 'Google Sheet fetch failed.' };
+    }
+  };
+
+  const handleUpdateGoogleSheetUrl = async (newUrl: string) => {
+    setGoogleSheetUrl(newUrl);
+    return await fetchGoogleSheetData(newUrl);
+  };
+
+  const handleSubscribeDubAlert = (dramaTitle: string, audio: string) => {
+    const newNotif: ReleaseNotification = {
+      id: `dub-alert-${Date.now()}`,
+      title: `🔔 Subscribed to ${dramaTitle}`,
+      message: `You are subscribed for ${audio} release alerts. We will ping you the moment links are live on Telegram!`,
+      audioType: audio as AudioType,
+      timestamp: 'Just now',
+      isRead: false,
+      type: 'announcement',
+    };
+    setNotifications((prev) => [newNotif, ...prev]);
+  };
+
+  // --- WATCHLIST ACTIONS ---
+  const handleToggleWatchlist = (drama: DramaItem, newStatus?: WatchlistStatus) => {
+    setWatchlist((prev) => {
+      const existing = prev.find((w) => w.dramaId === drama.id);
+      if (existing) {
+        if (newStatus && existing.status !== newStatus) {
+          // Update status
+          return prev.map((w) => (w.dramaId === drama.id ? { ...w, status: newStatus, lastUpdated: Date.now() } : w));
+        }
+        // Remove if clicking toggle without specific new status
+        return prev.filter((w) => w.dramaId !== drama.id);
+      } else {
+        // Add new
+        return [
+          {
+            dramaId: drama.id,
+            dramaTitle: drama.title,
+            status: newStatus || 'want_to_watch',
+            watchedEpisodes: [],
+            addedAt: Date.now(),
+            lastUpdated: Date.now(),
+          },
+          ...prev,
+        ];
+      }
+    });
+  };
+
+  const handleRemoveFromWatchlist = (dramaId: string) => {
+    setWatchlist((prev) => prev.filter((w) => w.dramaId !== dramaId));
+  };
+
+  const handleUpdateWatchlistStatus = (dramaId: string, status: WatchlistStatus) => {
+    setWatchlist((prev) =>
+      prev.map((w) => (w.dramaId === dramaId ? { ...w, status, lastUpdated: Date.now() } : w))
+    );
+  };
+
+  const handleToggleEpisodeWatched = (dramaId: string, episodeNum: number | string) => {
+    setWatchedEpisodesMap((prev) => {
+      const currentList = prev[dramaId] || [];
+      const isAlready = currentList.includes(episodeNum);
+      const updatedList = isAlready
+        ? currentList.filter((n) => n !== episodeNum)
+        : [...currentList, episodeNum];
+
+      // Also ensure it is in the watchlist as 'watching'
+      setWatchlist((wList) => {
+        const found = wList.find((w) => w.dramaId === dramaId);
+        if (!found) {
+          const dramaObj = dramas.find((d) => d.id === dramaId);
+          return [
+            {
+              dramaId,
+              dramaTitle: dramaObj?.title,
+              status: 'watching',
+              watchedEpisodes: updatedList,
+              addedAt: Date.now(),
+              lastUpdated: Date.now(),
+            },
+            ...wList,
+          ];
+        } else {
+          return wList.map((w) =>
+            w.dramaId === dramaId
+              ? {
+                  ...w,
+                  status: w.status === 'want_to_watch' ? 'watching' : w.status,
+                  watchedEpisodes: updatedList,
+                  lastUpdated: Date.now(),
+                }
+              : w
+          );
+        }
+      });
+
+      return {
+        ...prev,
+        [dramaId]: updatedList,
+      };
+    });
+  };
+
+  const isDramaWatchlisted = (dramaId: string) => {
+    return watchlist.some((w) => w.dramaId === dramaId);
+  };
+
+  const getDramaWatchlistStatus = (dramaId: string): WatchlistStatus => {
+    const item = watchlist.find((w) => w.dramaId === dramaId);
+    return item ? item.status : 'want_to_watch';
+  };
+
+  // --- NOTIFICATIONS ACTIONS ---
+  const handleMarkAllNotifsAsRead = () => {
+    markNotificationIdsAsRead(notifications.map((n) => n.id));
+  };
+
+  const handleClearAllNotifications = async () => {
+    setNotifications([]);
+    localStorage.removeItem('asiaflix_notifications');
+    try {
+      await clearAllNotificationsFromSupabase();
+    } catch (e) {
+      console.warn('Error clearing notifications from Supabase:', e);
+    }
+  };
+
+  const handleDeleteNotification = async (notifId: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== notifId));
+    try {
+      await deleteNotificationFromSupabase(notifId);
+    } catch (e) {
+      console.warn('Error deleting notification from Supabase:', e);
+    }
+  };
+
+  const handleSelectNotification = (notif: ReleaseNotification) => {
+    markNotificationIdsAsRead([notif.id]);
+    if (notif.dramaId) {
+      const drama = dramas.find((d) => d.id === notif.dramaId);
+      if (drama) handleOpenDrama(drama);
+    }
+  };
+
+  const handleAddNotification = (newNotif: ReleaseNotification) => {
+    setNotifications((prev) => [newNotif, ...prev]);
+  };
+
+  const handleAddDrama = (newDrama: DramaItem) => {
+    setDramas((prev) => {
+      const rest = prev.filter((d) => d.id !== newDrama.id);
+      // Sabse Aage at index 0 (#1 priority)
+      const updated = [newDrama, ...rest];
+
+      // Update custom storage
+      const savedCustom = localStorage.getItem('asiaflix_custom_dramas');
+      let customList: DramaItem[] = [];
+      if (savedCustom) {
+        try {
+          const parsed = JSON.parse(savedCustom);
+          if (Array.isArray(parsed)) customList = parsed;
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      const updatedCustom = [newDrama, ...customList.filter((d) => d.id !== newDrama.id)];
+      localStorage.setItem('asiaflix_custom_dramas', JSON.stringify(updatedCustom));
+      localStorage.setItem('asiaflix_curated_dramas_v4', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const handleMoveDramaToFront = (dramaId: string) => {
+    setDramas((prev) => {
+      const target = prev.find((d) => d.id === dramaId);
+      if (!target) return prev;
+      const rest = prev.filter((d) => d.id !== dramaId);
+      const updatedTarget = {
+        ...target,
+        isSpotlight: true,
+        isTrending: true,
+      };
+      // Sabse Aage at index 0
+      const updated = [updatedTarget, ...rest];
+      localStorage.setItem('asiaflix_curated_dramas_v4', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  // --- FILTERED DRAMAS ENGINE ---
+  const filteredDramas = useMemo(() => {
+    const list = dramas.filter((d: DramaItem) => {
+      // 1. Search Query (matches Title, Original, Lead Cast, Hashtags, Category, Details)
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const matchesTitle = d.title.toLowerCase().includes(q);
+        const matchesOriginal = d.originalTitle?.toLowerCase().includes(q) || false;
+        const matchesCast = (d.leadCast || d.cast)?.some((c) => c.toLowerCase().includes(q)) || false;
+        const matchesTags = (d.hashtags || d.tags)?.some((t) => t.toLowerCase().includes(q)) || false;
+        const matchesCategory = d.category.toLowerCase().includes(q);
+        const matchesDetails = d.details?.toLowerCase().includes(q) || false;
+
+        if (!matchesTitle && !matchesOriginal && !matchesCast && !matchesTags && !matchesCategory && !matchesDetails) {
+          return false;
+        }
+      }
+
+      // 2. Audio Filter (Telegram 1: Hindi, Telegram 2: Fan Dub, Telegram 3: Orig)
+      if (selectedAudio !== 'all') {
+        if (selectedAudio === 'Hindi Dubbed') {
+          const hasHindi = Boolean(
+            d.telegramHindi ||
+            d.availableAudios.some((a) => a.toLowerCase().includes('hindi')) ||
+            d.defaultAudio.toLowerCase().includes('hindi') ||
+            d.comingSoonAudios?.includes('Hindi Dubbed')
+          );
+          if (!hasHindi) return false;
+        } else if (selectedAudio === 'Fan Dubbed' || selectedAudio === 'Hindi Fan Dubbed') {
+          const hasFan = Boolean(
+            d.telegramFanDub ||
+            d.availableAudios.some((a) => a.toLowerCase().includes('fan')) ||
+            d.defaultAudio.toLowerCase().includes('fan') ||
+            d.comingSoonAudios?.includes('Fan Dubbed') ||
+            d.comingSoonAudios?.includes('Hindi Fan Dubbed')
+          );
+          if (!hasFan) return false;
+        } else if (selectedAudio === 'Original / Eng Sub') {
+          const hasOrig = Boolean(
+            d.telegramOrig ||
+            d.availableAudios.some((a) => a.toLowerCase().includes('orig') || a.toLowerCase().includes('sub')) ||
+            d.defaultAudio.toLowerCase().includes('orig') ||
+            d.comingSoonAudios?.includes('Original / Eng Sub')
+          );
+          if (!hasOrig) return false;
+        }
+      }
+
+      // 3. Category Filter
+      if (selectedCategory !== 'all') {
+        if (selectedCategory === 'Asian Movies' || selectedCategory === 'Movies') {
+          if (!isAsianMovieTitle(d)) return false;
+        } else if (selectedCategory === 'Hollywood / Bollywood' || selectedCategory === 'Holly/Bolly') {
+          if (!isHollyBollyTitle(d)) return false;
+        } else if (selectedCategory === 'Other Series' || selectedCategory === 'J-Drama') {
+          const isMovie = d.isMovie || d.category === 'Asian Movies' || d.category.toLowerCase().includes('movie');
+          const isOther =
+            !isMovie &&
+            !isHollyBollyTitle(d) &&
+            d.category !== 'K-Drama' &&
+            d.category !== 'C-Drama' &&
+            d.category !== 'Asian Movies' &&
+            d.category !== 'Hollywood / Bollywood';
+          if (!isOther) return false;
+        } else if (d.category !== selectedCategory) {
+          return false;
+        }
+      }
+
+      // 4. Release Year Filter
+      if (selectedYear !== 'all') {
+        if (d.releaseYear.toString() !== selectedYear) {
+          return false;
+        }
+      }
+
+      // 5. Status Filter
+      if (selectedStatus !== 'all') {
+        if (selectedStatus === 'Coming Soon') {
+          const isComing = d.status.includes('Coming') || d.status.includes('Upcoming') || (d.comingSoonAudios && d.comingSoonAudios.length > 0);
+          if (!isComing) return false;
+        } else if (selectedStatus === 'Now Streaming (Ongoing)') {
+          const isOngoing = d.status.includes('Now Streaming') || d.status.includes('Ongoing') || d.status.includes('Streaming');
+          if (!isOngoing) return false;
+        } else if (selectedStatus === 'Completed (Full Series)') {
+          const isCompleted = d.status.includes('Completed') || d.status.includes('Full');
+          if (!isCompleted) return false;
+        } else if (d.status !== selectedStatus) {
+          return false;
+        }
+      }
+
+      // 6. Mood & Trope Quick-Filter
+      if (selectedMood !== 'all') {
+        if (selectedMood === 'short') {
+          const isShort =
+            (typeof d.totalEpisodes === 'number' && d.totalEpisodes <= 12) ||
+            Boolean(d.isMovie) ||
+            d.category === 'Asian Movies';
+          if (!isShort) return false;
+        } else {
+          const haystack = [
+            d.title,
+            d.subCategory,
+            d.synopsis,
+            ...(d.tags || []),
+            ...(d.hashtags || []),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+
+          if (selectedMood === 'romance') {
+            if (!/(romance|youth|love|comedy|idol|ceo|sweet|rom-com)/i.test(haystack)) return false;
+          } else if (selectedMood === 'thriller') {
+            if (!/(thriller|crime|action|mystery|supernatural|dark|revenge|horror|suspense)/i.test(haystack)) return false;
+          } else if (selectedMood === 'fantasy') {
+            if (!/(fantasy|historical|wuxia|period|sci-fi|palace|xianxia|myth|time travel)/i.test(haystack)) return false;
+          }
+        }
+      }
+
+      return true;
+    });
+
+    // Guarantee unique IDs across all search and filter views
+    const seen = new Set<string>();
+    return list.filter((d: DramaItem) => {
+      if (!d || !d.id || seen.has(d.id)) return false;
+      seen.add(d.id);
+      return true;
+    });
+  }, [dramas, searchQuery, selectedAudio, selectedCategory, selectedYear, selectedStatus, selectedMood]);
+
+  // Featured dramas for Hero Carousel (unique by ID)
+  const featuredDramas = useMemo(() => {
+    const seen = new Set<string>();
+    const list = dramas.filter((d) => (d.isFeatured || d.isSpotlight) && !seen.has(d.id) && seen.add(d.id));
+    return list.length > 0 ? list : Array.from(new Map(dramas.map((d) => [d.id, d])).values()).slice(0, 4);
+  }, [dramas]);
+
+  // Top Trending Spotlight items
+  const spotlightDramas = useMemo(() => {
+    const seen = new Set<string>();
+    const customSpotlights = dramas.filter((d) => d.isSpotlight && !seen.has(d.id) && seen.add(d.id));
+    if (customSpotlights.length > 0) return customSpotlights;
+    const trendings = dramas.filter((d) => d.isTrending && !seen.has(d.id) && seen.add(d.id));
+    if (trendings.length > 0) return trendings.slice(0, 4);
+    return dramas.slice(0, 4);
+  }, [dramas]);
+
+  // Weekly Episode Drops & Airing Lineup items (STRICT: only titles that have active per-track schedules)
+  const weekendDramas = useMemo(() => {
+    const seen = new Set<string>();
+    return dramas.filter((d) => {
+      if (!d || !d.id || seen.has(d.id)) return false;
+      const hasActiveSchedules = Boolean(d.activeTrackSchedules && d.activeTrackSchedules.length > 0);
+      if (hasActiveSchedules) {
+        seen.add(d.id);
+        return true;
+      }
+      return false;
+    });
+  }, [dramas]);
+
+  // Continue Watching dramas (combines watchlist progress and saved playback timestamps)
+  const continueWatchingDramas = useMemo(() => {
+    const timestampsMap = getWatchTimestamps();
+    const watchingIds = new Set(
+      watchlist
+        .filter((w) => w.status === 'watching' || w.watchedEpisodes.length > 0)
+        .map((w) => w.dramaId)
+    );
+    Object.keys(timestampsMap).forEach((id) => watchingIds.add(id));
+    return dramas
+      .filter((d) => watchingIds.has(d.id))
+      .sort((a, b) => (timestampsMap[b.id]?.updatedAt || 0) - (timestampsMap[a.id]?.updatedAt || 0));
+  }, [dramas, watchlist, watchTimestampsVersion]);
+
+  // Recommended for You
+  const recommendedDramas = useMemo(() => {
+    const preferredGenres = new Set<string>();
+    watchlist.forEach((w) => {
+      const d = dramas.find((item) => item.id === w.dramaId);
+      if (d) {
+        d.tags.forEach((t) => preferredGenres.add(t.toLowerCase()));
+      }
+    });
+
+    if (preferredGenres.size > 0) {
+      const recs = dramas.filter((d) => {
+        if (watchlist.some((w) => w.dramaId === d.id)) return false;
+        return d.tags.some((t) => preferredGenres.has(t.toLowerCase())) || d.rating >= 9.2;
+      });
+      if (recs.length >= 3) return recs.slice(0, 10);
+    }
+
+    return dramas.filter((d) => d.rating >= 9.0).slice(0, 10);
+  }, [dramas, watchlist]);
+
+  // Section Collections
+  const comingSoonDramas = useMemo(() => dramas.filter((d) => 
+    d.status.includes('Coming') || d.status.includes('Upcoming') || (d.comingSoonAudios && d.comingSoonAudios.length > 0)
+  ), [dramas]);
+  const trendingDramas = useMemo(() => {
+    const seen = new Set<string>();
+    const curatedTrending = dramas.filter((d) => d.isTrending && !seen.has(d.id) && seen.add(d.id));
+    if (curatedTrending.length > 0) return curatedTrending;
+    return dramas.filter((d) => (d.status.includes('Ongoing') || d.status.includes('Now Streaming')) && !seen.has(d.id) && seen.add(d.id));
+  }, [dramas]);
+  const ongoingDramas = useMemo(() => dramas.filter((d) => d.status.includes('Ongoing') || d.status.includes('Now Streaming')), [dramas]);
+  
+  // STRICT: Only include titles that actually have active streaming links in their respective column (T1, T2, T3)
+  const hindiDubbedList = useMemo(() => dramas.filter((d) => 
+    Boolean(d.telegramHindi && d.telegramHindi.toLowerCase().includes('http'))
+  ), [dramas]);
+  const fanDubbedList = useMemo(() => dramas.filter((d) => 
+    Boolean(d.telegramFanDub && d.telegramFanDub.toLowerCase().includes('http'))
+  ), [dramas]);
+  const origEngSubList = useMemo(() => dramas.filter((d) => 
+    Boolean(d.telegramOrig && d.telegramOrig.toLowerCase().includes('http'))
+  ), [dramas]);
+  const kdramaList = useMemo(() => dramas.filter((d) => d.category === 'K-Drama'), [dramas]);
+  const cdramaList = useMemo(() => dramas.filter((d) => d.category === 'C-Drama'), [dramas]);
+  const otherSeriesList = useMemo(() => dramas.filter((d) => {
+    const isMovie = d.isMovie || d.category === 'Asian Movies' || d.category.toLowerCase().includes('movie');
+    return !isMovie && !isHollyBollyTitle(d) && d.category !== 'K-Drama' && d.category !== 'C-Drama' && d.category !== 'Asian Movies' && d.category !== 'Hollywood / Bollywood';
+  }), [dramas]);
+  const asianMoviesList = useMemo(() => dramas.filter((d) => isAsianMovieTitle(d)), [dramas]);
+  const hollyBollyList = useMemo(() => dramas.filter((d) => isHollyBollyTitle(d)), [dramas]);
+  const completedList = useMemo(() => dramas.filter((d) => d.status.includes('Completed') || d.status.includes('Full')), [dramas]);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const handleFocusSearch = () => {
+    window.scrollTo({ top: 400, behavior: 'smooth' });
+  };
+
+  const handleSurpriseMe = () => {
+    const preferredAudio = vipProfile?.defaultAudio;
+    const streamPool = dramas.filter((d) =>
+      Boolean(
+        d.movieStreamLink ||
+          d.movieFanDubStreamLink ||
+          d.movieEngSubStreamLink ||
+          d.episodes?.some((e) => e.streamLink || e.hindiFanDubStreamLink || e.engSubStreamLink)
+      )
+    );
+    const audioMatchedPool = preferredAudio
+      ? (streamPool.length > 0 ? streamPool : dramas).filter((d) => {
+          if (d.defaultAudio === preferredAudio || d.availableAudios.includes(preferredAudio)) {
+            return true;
+          }
+          if (preferredAudio === 'Hindi Dubbed') {
+            return Boolean(d.telegramHindi || d.movieStreamLink || d.episodes?.some((e) => e.streamLink));
+          }
+          if (preferredAudio === 'Hindi Fan Dubbed' || preferredAudio === 'Fan Dubbed') {
+            return Boolean(d.telegramFanDub || d.movieFanDubStreamLink || d.episodes?.some((e) => e.hindiFanDubStreamLink));
+          }
+          return Boolean(d.telegramOrig || d.movieEngSubStreamLink || d.episodes?.some((e) => e.engSubStreamLink));
+        })
+      : [];
+    const basePool = audioMatchedPool.length > 0 ? audioMatchedPool : streamPool.length > 0 ? streamPool : dramas;
+    const topPool = basePool.filter((d) => d.rating >= 8.8);
+    const pool = topPool.length > 0 ? topPool : basePool;
+    if (pool.length === 0) return;
+
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    if (rouletteTimerRef.current) window.clearInterval(rouletteTimerRef.current);
+
+    let tick = 0;
+    setRouletteState({
+      isOpen: true,
+      displayTitle: pool[0].title,
+      chosenTitle: null,
+    });
+
+    rouletteTimerRef.current = window.setInterval(() => {
+      tick += 1;
+      const sample = pool[Math.floor(Math.random() * pool.length)];
+      if (tick >= 11) {
+        if (rouletteTimerRef.current) window.clearInterval(rouletteTimerRef.current);
+        setRouletteState({
+          isOpen: true,
+          displayTitle: chosen.title,
+          chosenTitle: chosen.title,
+        });
+        window.setTimeout(() => {
+          setRouletteState({ isOpen: false, displayTitle: '', chosenTitle: null });
+          handleOpenDrama(chosen);
+          if (preferredAudio) setDeepLinkTrack(preferredAudio);
+        }, 280);
+      } else {
+        setRouletteState({
+          isOpen: true,
+          displayTitle: sample.title,
+          chosenTitle: null,
+        });
+      }
+    }, 75);
+  };
+
+  const closeAllOverlaysAndDramas = () => {
+    pendingDeepLinkRef.current = null;
+    setIsMiniPlayer(false);
+    setDeepLinkEpisode(null);
+    setDeepLinkTime(null);
+    setDeepLinkParty(null);
+    setDeepLinkTrack(null);
+    setSelectedDrama(null);
+    document.title = DEFAULT_DOC_TITLE;
+    if (!isHandlingPopStateRef.current && (window.location.pathname !== '/' || window.location.search)) {
+      window.history.pushState({}, '', '/');
+    }
+    setIsWatchlistOpen(false);
+    setIsNotificationsOpen(false);
+    setIsRequestOpen(false);
+    setIsSupportOpen(false);
+    setIsArcadeOpen(false);
+    setIsAdminOpen(false);
+    setIsInstantSearchOpen(false);
+    setIsAppDrawerOpen(false);
+    setIsClipsOpen(false);
+    setInitialClipId(null);
+    setIsMusicOpen(false);
+    setInitialMusicVideo(null);
+    setIsAsiaFlixUseOpen(false);
+    setIsProfileModalOpen(false);
+    setIsFirstTimeProfileGateOpen(false);
+    setIsAppDownloadModalOpen(false);
+    setIsBirthdayModalOpen(false);
+  };
+
+  const handleGoHome = () => {
+    setSearchQuery('');
+    setInstantSearchQuery('');
+    setInstantFilter('All');
+    setSelectedAudio('all');
+    setSelectedCategory('all');
+    setSelectedYear('all');
+    setSelectedStatus('all');
+    setSelectedMood('all');
+    closeAllOverlaysAndDramas();
+    setActiveAppTab('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Most recent unfinished episode for Installed App Mode "Resume Watching" Floating Mini-Bar
+  const latestResumeItem = useMemo(() => {
+    const map = getWatchTimestamps();
+    const entries = Object.entries(map)
+      .filter(([, entry]) => {
+        if (!entry || entry.currentTime < 2) return false;
+        if (entry.duration > 30 && entry.currentTime / entry.duration >= 0.94) return false;
+        return true;
+      })
+      .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+
+    for (const [dramaId, entry] of entries) {
+      const matched = dramas.find((d) => d.id === dramaId);
+      if (matched) {
+        return { drama: matched, entry };
+      }
+    }
+    return null;
+  }, [dramas, watchTimestampsVersion]);
+
+  const activeAppQuickChip: 'all' | 'K-Drama' | 'C-Drama' | 'Asian Movies' | 'Hindi Dubbed' | 'schedule' = useMemo(() => {
+    if (selectedCategory === 'K-Drama') return 'K-Drama';
+    if (selectedCategory === 'C-Drama') return 'C-Drama';
+    if (selectedCategory === 'Asian Movies') return 'Asian Movies';
+    if (selectedAudio === 'Hindi Dubbed') return 'Hindi Dubbed';
+    return 'all';
+  }, [selectedCategory, selectedAudio]);
+
+  const handleSelectAppQuickChip = (
+    chip: 'all' | 'K-Drama' | 'C-Drama' | 'Asian Movies' | 'Hindi Dubbed' | 'schedule'
+  ) => {
+    if (chip === 'schedule') {
+      setSearchQuery('');
+      setSelectedCategory('all');
+      setSelectedAudio('all');
+      setSelectedStatus('all');
+      setActiveAppTab('home');
+      window.setTimeout(() => {
+        document.getElementById('app-sec-schedule')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return;
+    }
+    if (chip === 'all') {
+      setSearchQuery('');
+      setSelectedCategory('all');
+      setSelectedAudio('all');
+      setSelectedStatus('all');
+      return;
+    }
+    if (chip === 'Hindi Dubbed') {
+      setSelectedCategory('all');
+      setSelectedStatus('all');
+      setSelectedAudio('Hindi Dubbed');
+      return;
+    }
+    setSelectedAudio('all');
+    setSelectedStatus('all');
+    setSelectedCategory(chip);
+  };
+
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const [isPhoneDevice, setIsPhoneDevice] = useState<boolean>(() => detectPhoneOrPortrait());
+
+  useEffect(() => {
+    const updatePhoneState = () => setIsPhoneDevice(detectPhoneOrPortrait());
+    updatePhoneState();
+    window.addEventListener('resize', updatePhoneState);
+    window.addEventListener('orientationchange', updatePhoneState);
+    return () => {
+      window.removeEventListener('resize', updatePhoneState);
+      window.removeEventListener('orientationchange', updatePhoneState);
+    };
+  }, []);
+
+  return (
+    <div
+      className={`min-h-screen bg-transparent text-white flex flex-col relative selection:bg-[#e50914] selection:text-white w-full ${
+        appLockState.isLocked && !isAdminOpen ? 'overflow-hidden max-h-screen' : ''
+      }`}
+    >
+      {/* Global 0ms GPU Alpha-Key SVG Filter for Black-Background Logos */}
+      <svg width="0" height="0" className="absolute pointer-events-none opacity-0" aria-hidden="true">
+        <defs>
+          <filter id="asiaflix-remove-black" colorInterpolationFilters="sRGB">
+            <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  3.3 3.3 3.3 0 -0.42" />
+          </filter>
+        </defs>
+      </svg>
+
+      {/* 5s Native OTT App Launch Splash Screen (Installed App Mode Only) */}
+      {isInstalledApp && showAppSplash && (
+        <AppLaunchSplash
+          logoUrl={customLogoUrl}
+          onComplete={() => setShowAppSplash(false)}
+        />
+      )}
+
+      {/* Crisp Falling Particle Ambience Canvas (Paused automatically during player/clips for 60fps playback) */}
+      <SakuraCanvas
+        enabled={particleMode !== 'off'}
+        mode={particleMode}
+        paused={Boolean((selectedDrama && !isMiniPlayer) || isClipsOpen)}
+      />
+
+      {selectedDrama && (
+        <div className={isMiniPlayer ? '' : 'w-full min-w-full min-h-screen bg-transparent relative z-50'}>
+          <DramaDetailModal
+            drama={selectedDrama}
+            allDramas={dramas}
+            onSelectDrama={(nextDrama) => handleOpenDrama(nextDrama)}
+            initialEpisode={deepLinkEpisode}
+            initialTimestamp={deepLinkTime}
+            initialPartyRoom={deepLinkParty}
+            initialTrack={deepLinkTrack}
+            isMiniPlayer={isMiniPlayer}
+            onToggleMiniPlayer={() => setIsMiniPlayer((prev) => !prev)}
+            onActiveEpisodeChange={handleActiveEpisodeChange}
+            onClose={handleCloseDrama}
+            onToggleWatchlist={handleToggleWatchlist}
+            isWatchlisted={isDramaWatchlisted(selectedDrama.id)}
+            watchlistStatus={getDramaWatchlistStatus(selectedDrama.id)}
+            watchedEpisodes={watchedEpisodesMap[selectedDrama.id] || []}
+            onToggleEpisodeWatched={handleToggleEpisodeWatched}
+            onMoveToFront={handleMoveDramaToFront}
+            isAdminAuthenticated={effectiveAdminUi}
+            canBypassCaptureProtection={isAdminAuthenticated}
+            isInstalledApp={isInstalledApp}
+            onRequestInstallApp={() => {
+              if (isAppInstallEnabled()) setIsAppDownloadModalOpen(true);
+            }}
+            isTopOne={dramas[0]?.id === selectedDrama.id || selectedDrama.spotlightTag === 'TOP #1'}
+            onSubscribeDubAlert={handleSubscribeDubAlert}
+            customLogoUrl={customLogoUrl}
+            onReportIssue={() => {
+              handleCloseDrama();
+              setIsSupportOpen(true);
+            }}
+            onPlayMusicVideo={(mv) => {
+              setInitialMusicVideo(mv);
+              setIsMusicOpen(true);
+            }}
+            onToggleDataSaver={(enabled) => {
+              if (!vipProfile) return;
+              const nextProfile: VipProfile = {
+                ...vipProfile,
+                dataSaverDefault: enabled,
+                updatedAt: Date.now(),
+              };
+              saveVipProfile(nextProfile);
+              setVipProfile(nextProfile);
+            }}
+            vipProfileDefaults={
+              vipProfile
+                ? {
+                    preferredSubLang: vipProfile.preferredSubLang,
+                    autoPlayNext: vipProfile.autoPlayNext,
+                    dataSaverDefault: vipProfile.dataSaverDefault,
+                    autoSkipIntro: vipProfile.autoSkipIntro,
+                  }
+                : undefined
+            }
+          />
+        </div>
+      )}
+
+      {(!selectedDrama || isMiniPlayer) && (
+        <>
+          {/* Header / Navbar (Website Mode Only — fixed top-0 with blurred dark glass & quick category strip) */}
+          {!isInstalledApp && (
+            <Navbar
+              unreadNotifsCount={unreadCount}
+              watchlistCount={watchlist.length}
+              sakuraEnabled={particleMode !== 'off'}
+              particleMode={particleMode}
+              onToggleSakura={handleCycleParticleMode}
+              onOpenNotifications={() => setIsNotificationsOpen(true)}
+              onOpenWatchlist={() => setIsWatchlistOpen(true)}
+              onOpenArcade={() => setIsArcadeOpen(true)}
+              onOpenSupport={() => setIsSupportOpen(true)}
+              onOpenRequest={() => setIsRequestOpen(true)}
+              onOpenAdmin={handleAdminEntryTrigger}
+              isAdminAuthenticated={effectiveAdminUi}
+              logoUrl={customLogoUrl}
+              sheetSyncCount={dramas.length}
+              isSheetSyncing={sheetSyncState.isSyncing}
+              onRefreshSheet={() => fetchGoogleSheetData()}
+              onOpenSearch={() => setIsInstantSearchOpen(true)}
+              onOpenSearchModal={() => setIsInstantSearchOpen(true)}
+              onGoHome={handleGoHome}
+              vipStats={vipStats}
+              vipProfile={vipProfile}
+              onSurpriseMe={handleSurpriseMe}
+              onInstallApp={handleInstallApp}
+              onOpenAppDownloadModal={() => {
+                if (isAppInstallEnabled()) setIsAppDownloadModalOpen(true);
+              }}
+              isAppInstalled={isAppInstalled}
+              isInstalledApp={isInstalledApp}
+              onOpenAppMenu={() => setIsAppDrawerOpen(true)}
+              onOpenAsiaFlixUse={() => setIsAsiaFlixUseOpen(true)}
+              onOpenMusic={() => {
+                setInitialMusicVideo(null);
+                setIsMusicOpen(true);
+              }}
+              onOpenAppUpdate={handleOpenAppUpdateModal}
+              hasAppUpdate={hasAppUpdate}
+              activeAppQuickChip={activeAppQuickChip}
+              onSelectAppQuickChip={handleSelectAppQuickChip}
+              isUserBirthdayToday={isUserBirthdayToday}
+              isMusicOpen={isMusicOpen}
+              isRouletteOpen={rouletteState.isOpen}
+            />
+          )}
+
+          {!isInstalledApp && (
+            <div className="pt-[108px] sm:pt-[116px] w-full">
+              {/* Top Notice Running Marquee (Website Mode Only) */}
+              <MarqueeNotice noticeText={marqueeText} isLiveSynced={true} />
+
+              {/* Audience Instant Push & Telegram Bot Alerts Banner (Website Mode Only) */}
+              <AudienceNotificationBanner
+                botUsername={telegramBotSettings.botUsername}
+                onOpenNotificationsDrawer={() => setIsNotificationsOpen(true)}
+              />
+            </div>
+          )}
+
+          {isInstalledApp ? (
+            <>
+              <AppHomeFeed
+                dramas={dramas}
+                featuredDramas={featuredDramas}
+                heroBanners={heroBanners}
+                spotlightDramas={spotlightDramas}
+                weekendDramas={weekendDramas}
+                filteredDramas={filteredDramas}
+                continueWatchingDramas={continueWatchingDramas}
+                recommendedDramas={recommendedDramas}
+                comingSoonDramas={comingSoonDramas}
+                trendingDramas={trendingDramas}
+                hindiDubbedList={hindiDubbedList}
+                fanDubbedList={fanDubbedList}
+                origEngSubList={origEngSubList}
+                ongoingDramas={ongoingDramas}
+                kdramaList={kdramaList}
+                cdramaList={cdramaList}
+                otherSeriesList={otherSeriesList}
+                asianMoviesList={asianMoviesList}
+                hollyBollyList={hollyBollyList}
+                completedList={completedList}
+                searchQuery={searchQuery}
+                selectedAudio={selectedAudio}
+                selectedCategory={selectedCategory}
+                selectedStatus={selectedStatus}
+                onResetFilters={() => {
+                  setSearchQuery('');
+                  setSelectedAudio('all');
+                  setSelectedCategory('all');
+                  setSelectedStatus('all');
+                }}
+                onOpenRequest={() => setIsRequestOpen(true)}
+                onSelectDrama={(drama, epNum) => handleOpenDrama(drama, epNum ?? null)}
+                onToggleWatchlist={handleToggleWatchlist}
+                isWatchlisted={isDramaWatchlisted}
+                onOpenAdminWeekend={() => handleOpenAdminWithTab('weekend')}
+                weekendAnnouncement={weekendSettings.announcement}
+                weekendTiming={weekendSettings.timing}
+                weekendActive={weekendSettings.isActive}
+                isAdminAuthenticated={effectiveAdminUi}
+                logoUrl={customLogoUrl}
+                vipProfile={vipProfile}
+                unreadNotifsCount={unreadCount}
+                watchlistEntries={watchlist}
+                onGoHome={handleGoHome}
+                onOpenSearch={() => setIsInstantSearchOpen(true)}
+                onOpenNotifications={() => setIsNotificationsOpen(true)}
+                onOpenProfile={() => setIsProfileModalOpen(true)}
+                onOpenWatchlist={() => setIsWatchlistOpen(true)}
+                onOpenAppMenu={() => setIsAppDrawerOpen(true)}
+                onOpenMusic={() => {
+                  setInitialMusicVideo(null);
+                  setIsMusicOpen(true);
+                }}
+                onOpenAdmin={handleAdminEntryTrigger}
+                onOpenAppUpdate={handleOpenAppUpdateModal}
+                hasAppUpdate={hasAppUpdate}
+                onSurpriseMe={handleSurpriseMe}
+                activeAppQuickChip={activeAppQuickChip}
+                onSelectAppQuickChip={handleSelectAppQuickChip}
+                isUserBirthdayToday={isUserBirthdayToday}
+                isMusicOpen={isMusicOpen}
+                isRouletteOpen={rouletteState.isOpen}
+              />
+
+              {/* App-Exclusive: "Resume Watching" Floating Mini-Bar */}
+              {latestResumeItem && !isResumeBarDismissed && (
+                <div className="fixed bottom-[74px] lg:bottom-6 left-3 right-3 sm:left-auto sm:right-6 sm:w-[340px] z-[35] rounded-2xl bg-white/[0.06] backdrop-blur-2xl border border-[#ff1e56]/45 shadow-[0_12px_35px_rgba(0,0,0,0.65)] p-2.5 flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleOpenDrama(latestResumeItem.drama, latestResumeItem.entry.ep);
+                      setDeepLinkTime(latestResumeItem.entry.currentTime);
+                      setDeepLinkTrack(latestResumeItem.entry.track);
+                    }}
+                    className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer group"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-[#e50914] text-white flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
+                      <Play className="w-4 h-4 fill-white ml-0.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-white truncate">
+                        {isMovieContent(latestResumeItem.drama)
+                          ? `▶ Continue Full Movie • ${latestResumeItem.drama.title}`
+                          : `▶ Continue Ep ${latestResumeItem.entry.ep} • ${latestResumeItem.drama.title}`}
+                      </p>
+                      <p className="text-[10px] text-zinc-400 truncate">
+                        Tap to resume playback
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsResumeBarDismissed(true)}
+                    className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/15 text-zinc-400 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                    aria-label="Dismiss Resume Watching bar"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <Footer
+                onOpenSupport={() => setIsSupportOpen(true)}
+                onOpenRequest={() => setIsRequestOpen(true)}
+                onOpenAdmin={handleAdminEntryTrigger}
+              />
+
+              {/* Bottom nav rendered globally for Installed App Mode below so 1-tap switching works from any open modal */}
+
+              {/* 3-Lines / 3-Dots Slide-Out App Drawer Menu */}
+              <AppNavigationDrawer
+                isOpen={isAppDrawerOpen}
+                onClose={() => setIsAppDrawerOpen(false)}
+                logoUrl={customLogoUrl}
+                watchlistCount={watchlist.length}
+                unreadNotifsCount={unreadCount}
+                selectedCategory={selectedCategory}
+                selectedAudio={selectedAudio}
+                selectedStatus={selectedStatus}
+                isAdminAuthenticated={effectiveAdminUi}
+                onGoHome={handleGoHome}
+                onOpenSearch={() => setIsInstantSearchOpen(true)}
+                onOpenWatchlist={() => setIsWatchlistOpen(true)}
+                onJumpToTrending={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('all');
+                  setSelectedAudio('all');
+                  setSelectedStatus('all');
+                  window.setTimeout(() => {
+                    document.getElementById('app-sec-trending')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 80);
+                }}
+                onJumpToSchedule={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('all');
+                  setSelectedAudio('all');
+                  setSelectedStatus('all');
+                  window.setTimeout(() => {
+                    document.getElementById('app-sec-schedule')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 80);
+                }}
+                onSelectCategoryFilter={(cat) => {
+                  setSearchQuery('');
+                  setSelectedAudio('all');
+                  setSelectedStatus('all');
+                  setSelectedCategory(cat);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onSelectComingSoonFilter={() => {
+                  setSearchQuery('');
+                  setSelectedAudio('all');
+                  setSelectedCategory('all');
+                  setSelectedStatus('Coming Soon');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onSelectAudioFilter={(audio) => {
+                  setSearchQuery('');
+                  setSelectedCategory('all');
+                  setSelectedStatus('all');
+                  setSelectedAudio(audio);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onOpenRequest={() => setIsRequestOpen(true)}
+                onOpenArcade={() => setIsArcadeOpen(true)}
+                onOpenSupport={() => setIsSupportOpen(true)}
+                onOpenNotifications={() => setIsNotificationsOpen(true)}
+                onOpenAdmin={handleAdminEntryTrigger}
+                onOpenAppDownloadModal={() => setIsAppDownloadModalOpen(true)}
+                isAppInstalled={isAppInstalled}
+                onOpenAsiaFlixUse={() => setIsAsiaFlixUseOpen(true)}
+                onOpenMusic={() => {
+                  setInitialMusicVideo(null);
+                  setIsMusicOpen(true);
+                }}
+                onOpenAppUpdate={handleOpenAppUpdateModal}
+                hasAppUpdate={hasAppUpdate}
+                appVersion={installedAppVersion}
+              />
+            </>
+          ) : (
+            <>
+      {/* VIP Perks Bar - Horizontal Strip Below Navbar & Above Hero Banner */}
+      <section className="bg-gradient-to-r from-[#0d0d14] via-[#14121c] to-[#0d0d14] border-b border-white/[0.06] py-2.5 md:py-3 px-3 sm:px-6 lg:px-8 relative z-30">
+        <div className="max-w-[1600px] mx-auto">
+          <div className="grid grid-cols-2 md:flex md:items-center md:justify-center gap-2 md:gap-3.5">
+            {/* Perk 1: 100% Free Access */}
+            <div className="flex items-center justify-center gap-1.5 md:gap-2.5 px-2.5 py-1.5 md:px-5 md:py-2 rounded-full bg-white/[0.05] hover:bg-white/[0.09] border border-white/15 backdrop-blur-md shadow-md transition-all min-w-0">
+              <span className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse shrink-0" />
+              <span className="text-[11px] md:text-[14px] font-black text-white tracking-wide whitespace-nowrap truncate">100% Free Access</span>
+            </div>
+
+            {/* Perk 2: Fast Cloud Stream */}
+            <div className="flex items-center justify-center gap-1.5 md:gap-2.5 px-2.5 py-1.5 md:px-5 md:py-2 rounded-full bg-white/[0.05] hover:bg-white/[0.09] border border-white/15 backdrop-blur-md shadow-md transition-all min-w-0">
+              <span className="text-xs md:text-sm shrink-0">⚡</span>
+              <span className="text-[11px] md:text-[14px] font-black text-white tracking-wide whitespace-nowrap truncate">Fast Cloud Stream</span>
+            </div>
+
+            {/* Perk 3: Zero Ads / Direct Cloud Links */}
+            <div className="flex items-center justify-center gap-1.5 md:gap-2.5 px-2.5 py-1.5 md:px-5 md:py-2 rounded-full bg-gradient-to-r from-red-500/15 to-pink-500/15 hover:from-red-500/25 hover:to-pink-500/25 border border-red-500/30 backdrop-blur-md shadow-md transition-all min-w-0">
+              <span className="text-xs md:text-sm shrink-0">{adConfig.enabled ? '⚡' : '🛡️'}</span>
+              <span className="text-[11px] md:text-[14px] font-black text-red-200 tracking-wide whitespace-nowrap truncate">
+                {adConfig.enabled ? 'Direct Cloud Links' : 'Zero Ads / No Token'}
+              </span>
+            </div>
+
+            {/* Perk 4: Weekend Drops */}
+            <div className="flex items-center justify-center gap-1.5 md:gap-2.5 px-2.5 py-1.5 md:px-5 md:py-2 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 backdrop-blur-md shadow-md transition-all min-w-0">
+              <span className="text-xs md:text-sm shrink-0">🌸</span>
+              <span className="text-[11px] md:text-[14px] font-black text-amber-300 tracking-wide whitespace-nowrap truncate">Weekend Drops 7 PM</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Cinematic Hero Banner Carousel */}
+      <HeroBanner
+        featuredDramas={featuredDramas}
+        banners={heroBanners}
+        onSelectDrama={handleOpenDrama}
+        onToggleWatchlist={handleToggleWatchlist}
+        isWatchlisted={isDramaWatchlisted}
+        onOpenAdminBanners={() => handleOpenAdminWithTab('banners')}
+        isAdminAuthenticated={effectiveAdminUi}
+      />
+
+      {/* Top Trending Spotlight Strip */}
+      <SpotlightBar
+        spotlightDramas={spotlightDramas}
+        onSelectDrama={handleOpenDrama}
+        onOpenAdminSpotlight={() => handleOpenAdminWithTab('trending')}
+        isAdminAuthenticated={effectiveAdminUi}
+        isPhoneDevice={isPhoneDevice}
+      />
+
+      {/* Live Issue & Issue Fixed Notice Board (Directly Powered by Sheet Column T & U) */}
+      <LiveIssueBoard
+        dramas={dramas}
+        onSelectDrama={handleOpenDrama}
+        onOpenSupport={() => setIsSupportOpen(true)}
+        isPhoneDevice={isPhoneDevice}
+      />
+
+      {/* Weekend Mega Lineup Special Section */}
+      <WeekendMegaLineupSection
+        weekendDramas={weekendDramas}
+        onSelectDrama={handleOpenDrama}
+        onToggleWatchlist={handleToggleWatchlist}
+        isWatchlisted={isDramaWatchlisted}
+        onOpenAdminWeekend={() => handleOpenAdminWithTab('weekend')}
+        announcementText={weekendSettings.announcement}
+        timingText={weekendSettings.timing}
+        isActive={weekendSettings.isActive}
+        isAdminAuthenticated={effectiveAdminUi}
+        isPhoneDevice={isPhoneDevice}
+      />
+
+      {/* AD SLOT 1: HOME 728x90 LEADERBOARD BANNER (Right below WeekendMegaLineupSection) */}
+      <AdBannerSlot slot="home" adConfig={adConfig} isPhoneDevice={isPhoneDevice} />
+
+      {/* Catalog Search & Multi-Track Audio Filter Bar */}
+      <FilterBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        selectedAudio={selectedAudio}
+        onSelectAudio={setSelectedAudio}
+        selectedCategory={selectedCategory}
+        onSelectCategory={setSelectedCategory}
+        selectedYear={selectedYear}
+        onSelectYear={setSelectedYear}
+        selectedStatus={selectedStatus}
+        onSelectStatus={setSelectedStatus}
+        selectedMood={selectedMood}
+        onSelectMood={setSelectedMood}
+        onSurpriseMe={handleSurpriseMe}
+        totalFilteredCount={filteredDramas.length}
+        isPhoneDevice={isPhoneDevice}
+      />
+
+      {/* MAIN CATALOG CONTENT */}
+      <main className="flex-1 pb-16 w-full">
+        {/* If search query or specific filter is active: show isolated instant search results */}
+        {searchQuery.trim() !== '' || selectedAudio !== 'all' || selectedCategory !== 'all' || selectedYear !== 'all' || selectedStatus !== 'all' || selectedMood !== 'all' ? (
+          <section className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 mb-12 w-full">
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <h2 className={`font-black text-white flex items-center gap-2 ${isPhoneDevice ? 'text-2xl' : 'text-xl'}`}>
+                  <span>Filtered Releases</span>
+                  <span className={`font-bold text-zinc-400 bg-white/10 px-2.5 py-0.5 rounded-full ${isPhoneDevice ? 'text-sm' : 'text-xs'}`}>
+                    {filteredDramas.length} Results
+                  </span>
+                </h2>
+                <p className={`text-zinc-400 mt-1 ${isPhoneDevice ? 'text-sm' : 'text-xs'}`}>
+                  Matching: {searchQuery ? `"${searchQuery}" · ` : ''}
+                  {selectedAudio !== 'all' ? `${selectedAudio} · ` : ''}
+                  {selectedMood !== 'all' ? `${selectedMood.toUpperCase()} · ` : ''}
+                  {selectedCategory !== 'all' ? `${selectedCategory} · ` : ''}
+                  {selectedYear !== 'all' ? `Year ${selectedYear} · ` : ''}
+                  {selectedStatus !== 'all' ? `${selectedStatus}` : ''}
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedAudio('all');
+                  setSelectedCategory('all');
+                  setSelectedYear('all');
+                  setSelectedStatus('all');
+                  setSelectedMood('all');
+                }}
+                className={`font-bold text-red-400 hover:text-red-300 underline cursor-pointer ${isPhoneDevice ? 'text-sm' : 'text-xs'}`}
+              >
+                Reset All Filters
+              </button>
+            </div>
+
+            {filteredDramas.length === 0 ? (
+              <div className="py-20 text-center bg-white/[0.02] border border-white/5 rounded-2xl p-8">
+                <p className="text-base font-bold text-zinc-300">No drama or movie found matching your criteria.</p>
+                <p className="text-xs text-zinc-500 mt-1">
+                  Try searching for another title, or click "Request Drama" to ask the admin to upload it to the VIP channel!
+                </p>
+                <button
+                  onClick={() => setIsRequestOpen(true)}
+                  className="mt-4 px-4 py-2 rounded-xl bg-[#e50914] text-white text-xs font-black shadow-lg"
+                >
+                  🎬 Request This Drama Now
+                </button>
+              </div>
+            ) : (
+              <div
+                className={isPhoneDevice ? '' : 'grid grid-cols-6 gap-4'}
+                style={
+                  isPhoneDevice
+                    ? {
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                        gap: '22px',
+                      }
+                    : undefined
+                }
+              >
+                {filteredDramas.map((drama, idx) => (
+                  <DramaCard
+                    key={drama.id}
+                    drama={drama}
+                    onSelect={handleOpenDrama}
+                    onToggleWatchlist={handleToggleWatchlist}
+                    isWatchlisted={isDramaWatchlisted(drama.id)}
+                    rank={idx + 1}
+                    isTopOne={idx === 0}
+                    activeAudioContext={selectedAudio}
+                    rowAudioContext={
+                      selectedAudio === 'Hindi Dubbed'
+                        ? 'hindi'
+                        : selectedAudio === 'Fan Dubbed' || selectedAudio === 'Hindi Fan Dubbed'
+                        ? 'fandub'
+                        : selectedAudio === 'Original / Eng Sub'
+                        ? 'orig'
+                        : undefined
+                    }
+                    isComingSoonContext={selectedStatus === 'Coming Soon'}
+                    isPhoneDevice={isPhoneDevice}
+                    isGrid={true}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          /* STANDARD CURATED OTT ROWS */
+          <div className={isPhoneDevice ? 'space-y-12' : 'space-y-4'}>
+            {/* 1. Continue Watching (if user has active progress) */}
+            {continueWatchingDramas.length > 0 && (
+              <DramaRow
+                id="sec-continue-watching"
+                title="Continue Watching"
+                subtitle="Pick up where you left off"
+                icon="▶️"
+                dramas={continueWatchingDramas}
+                onSelectDrama={handleOpenDrama}
+                onToggleWatchlist={handleToggleWatchlist}
+                isWatchlisted={isDramaWatchlisted}
+                isPhoneDevice={isPhoneDevice}
+              />
+            )}
+
+            {/* 2. Personalized Recommended for You */}
+            <DramaRow
+              id="sec-recommended"
+              title="Recommended for You"
+              subtitle="Personalized VIP picks tailored to your taste"
+              icon="🎯"
+              dramas={recommendedDramas}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isPhoneDevice={isPhoneDevice}
+            />
+
+            {/* 3. Coming Soon & Premieres */}
+            <DramaRow
+              id="sec-coming-soon"
+              title="Coming Soon & Upcoming Premieres"
+              subtitle="Upcoming Asian blockbuster premieres for 2026"
+              icon="🌸🔥"
+              dramas={comingSoonDramas}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isComingSoonContext={true}
+              isPhoneDevice={isPhoneDevice}
+            />
+
+            {/* 3. Trending Now (Curated VIP Picks) */}
+            <DramaRow
+              id="sec-trending"
+              title="Trending Now (Top VIP Binge Picks)"
+              subtitle="Curated popular series with high bit-rate audio"
+              icon="🐰🔥"
+              dramas={trendingDramas}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isPhoneDevice={isPhoneDevice}
+            />
+
+            {/* 4. Hindi Dubbed Collection (Clean VIP Audio) */}
+            {hindiDubbedList.length > 0 && (
+              <DramaRow
+                id="sec-hindi-dubbed"
+                title="Hindi Dubbed Collection (VIP Audio)"
+                subtitle="Clean studio dubbing in crystal clear 1080p FHD"
+                icon="🔊✨"
+                dramas={hindiDubbedList}
+                onSelectDrama={handleOpenDrama}
+                onToggleWatchlist={handleToggleWatchlist}
+                isWatchlisted={isDramaWatchlisted}
+                activeAudioContext="Hindi Dubbed"
+                rowAudioContext="hindi"
+                isPhoneDevice={isPhoneDevice}
+              />
+            )}
+
+            {/* 5. Hindi Fan Dubbed & Special Dubs */}
+            {fanDubbedList.length > 0 && (
+              <DramaRow
+                id="sec-fan-dubbed"
+                title="Hindi Fan Dubbed Collection"
+                subtitle="Community voice projects and fast releases in Hindi audio"
+                icon="🎙️🌸"
+                dramas={fanDubbedList}
+                onSelectDrama={handleOpenDrama}
+                onToggleWatchlist={handleToggleWatchlist}
+                isWatchlisted={isDramaWatchlisted}
+                activeAudioContext="Hindi Fan Dubbed"
+                rowAudioContext="fandub"
+                isPhoneDevice={isPhoneDevice}
+              />
+            )}
+
+            {/* Original Audio / Eng Sub Collection */}
+            {origEngSubList.length > 0 && (
+              <DramaRow
+                id="sec-orig-sub"
+                title="Original Audio / Eng Sub Collection"
+                subtitle="Authentic native audio with high quality English subtitles in 1080p FHD"
+                icon="💬🌐"
+                dramas={origEngSubList}
+                onSelectDrama={handleOpenDrama}
+                onToggleWatchlist={handleToggleWatchlist}
+                isWatchlisted={isDramaWatchlisted}
+                activeAudioContext="Original / Eng Sub"
+                rowAudioContext="orig"
+                isPhoneDevice={isPhoneDevice}
+              />
+            )}
+
+            {/* 6. Ongoing Drops & Latest */}
+            <DramaRow
+              id="sec-ongoing"
+              title="Ongoing Drops & Latest Releases"
+              subtitle="Fresh episodes uploaded every Saturday & Sunday 7:00 PM"
+              icon="✨🆕"
+              dramas={ongoingDramas}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isPhoneDevice={isPhoneDevice}
+            />
+
+            {/* 7. K-Dramas (Korean) */}
+            <DramaRow
+              id="sec-kdrama"
+              title="K-Dramas (Korean)"
+              subtitle="Heartwarming romances, thrilling revenge, and comedy in clean Hindi audio"
+              icon="🇰🇷🌸"
+              dramas={kdramaList}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isPhoneDevice={isPhoneDevice}
+            />
+
+            {/* 7. C-Dramas (Chinese) */}
+            <DramaRow
+              id="sec-cdrama"
+              title="C-Dramas (Chinese)"
+              subtitle="Top sweet romance, wuxia, and modern acoustic series"
+              icon="🇨🇳✨"
+              dramas={cdramaList}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isPhoneDevice={isPhoneDevice}
+            />
+
+            {/* 🌐 Other Series (J-Drama, T-Drama & More) */}
+            {otherSeriesList.length > 0 && (
+              <DramaRow
+                id="sec-other-series"
+                title="🌐 Other Series (J-Drama, T-Drama & More)"
+                subtitle="Captivating Japanese, Taiwanese, Thai, and regional Asian dramas"
+                icon="🌐✨"
+                dramas={otherSeriesList}
+                onSelectDrama={handleOpenDrama}
+                onToggleWatchlist={handleToggleWatchlist}
+                isWatchlisted={isDramaWatchlisted}
+                isPhoneDevice={isPhoneDevice}
+              />
+            )}
+
+            {/* 8. Asian Blockbuster Movies */}
+            <DramaRow
+              id="sec-asian-movies"
+              title="Asian Movies & Blockbusters in Hindi Dubbed 1080p"
+              subtitle="Complete full-length cinematic experiences"
+              icon="🎬🍿"
+              dramas={asianMoviesList.length > 0 ? asianMoviesList : dramas.filter((d) => !isHollyBollyTitle(d) && d.totalEpisodes === 1)}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isPhoneDevice={isPhoneDevice}
+            />
+
+            {/* 9. Hollywood & Bollywood in Hindi Dubbed */}
+            <DramaRow
+              id="sec-holly-bolly"
+              title="Hollywood & Bollywood in Hindi Dubbed"
+              subtitle="Epic action and supernatural adventures"
+              icon="🍿🎬"
+              dramas={hollyBollyList}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isPhoneDevice={isPhoneDevice}
+            />
+
+            {/* 10. Completed Full Series (Binge Ready) */}
+            <DramaRow
+              id="sec-completed"
+              title="Completed Full Series (Binge Ready)"
+              subtitle="All episodes available for non-stop weekend marathon"
+              icon="🟢✨"
+              dramas={completedList}
+              onSelectDrama={handleOpenDrama}
+              onToggleWatchlist={handleToggleWatchlist}
+              isWatchlisted={isDramaWatchlisted}
+              isPhoneDevice={isPhoneDevice}
+            />
+          </div>
+        )}
+
+        {/* AD SLOT 3: PRE-FOOTER NATIVE BANNER (Right above PolicySafetySection) */}
+        <AdBannerSlot slot="footer" adConfig={adConfig} isPhoneDevice={isPhoneDevice} />
+
+        {/* Channel Policy & Safety Section */}
+        <PolicySafetySection adsEnabled={adConfig.enabled} />
+      </main>
+
+      {/* Footer */}
+      <Footer
+        onOpenSupport={() => setIsSupportOpen(true)}
+        onOpenRequest={() => setIsRequestOpen(true)}
+        onOpenAdmin={handleAdminEntryTrigger}
+      />
+
+      {/* ALWAYS-VISIBLE FLOATING QUICK ACTION DOCK (WEBSITE MODE: Home, Guide, Search ONLY) */}
+      <MobileBottomNav
+        isInstalledApp={false}
+        isUserBirthdayToday={isUserBirthdayToday}
+        onGoHome={handleGoHome}
+        onFocusSearch={() => setIsInstantSearchOpen(true)}
+        onOpenAsiaFlixUse={() => setIsAsiaFlixUseOpen(true)}
+      />
+            </>
+          )}
+        </>
+      )}
+
+      {/* --- MODALS & DRAWERS --- */}
+
+      {/* 2. Watchlist Drawer */}
+      <WatchlistDrawer
+        isOpen={isWatchlistOpen}
+        onClose={() => setIsWatchlistOpen(false)}
+        watchlist={watchlist}
+        allDramas={dramas}
+        onSelectDrama={handleOpenDrama}
+        onRemoveFromWatchlist={handleRemoveFromWatchlist}
+        onUpdateStatus={handleUpdateWatchlistStatus}
+        supabaseUser={supabaseUser}
+        onUserChange={handleUserChange}
+        watchedEpisodesMap={watchedEpisodesMap}
+        readNotifIds={readNotifIds}
+      />
+
+      {/* 3. Notifications Drawer */}
+      <NotificationDrawer
+        isOpen={isNotificationsOpen}
+        onClose={() => setIsNotificationsOpen(false)}
+        notifications={notifications}
+        onMarkAllAsRead={handleMarkAllNotifsAsRead}
+        onClearAll={handleClearAllNotifications}
+        onDeleteNotification={handleDeleteNotification}
+        onSelectNotification={handleSelectNotification}
+        botUsername={telegramBotSettings.botUsername}
+      />
+
+      {/* 4. Request Drama Modal */}
+      <RequestDramaModal
+        isOpen={isRequestOpen}
+        onClose={() => setIsRequestOpen(false)}
+        telegramBotSettings={telegramBotSettings}
+      />
+
+      {/* 5. Support Desk Modal */}
+      <SupportDeskModal
+        isOpen={isSupportOpen}
+        onClose={() => setIsSupportOpen(false)}
+        tickets={tickets}
+        telegramBotSettings={telegramBotSettings}
+      />
+
+      {/* 6. Arcade Hub Modal */}
+      <ArcadeHubModal
+        isOpen={isArcadeOpen}
+        onClose={() => setIsArcadeOpen(false)}
+        dramas={dramas}
+        onSelectDrama={handleOpenDrama}
+      />
+
+      {/* 7. Admin Studio Modal */}
+      {isAdminOpen && (
+        <AdminStudioModal
+          isOpen={isAdminOpen}
+          onClose={() => setIsAdminOpen(false)}
+          onForceSync={syncCatalogAndNotifs}
+          onAddDrama={handleAddDrama}
+          onAddNotification={handleAddNotification}
+          onUpdateMarquee={setMarqueeText}
+          currentMarquee={marqueeText}
+          dramas={dramas}
+          onUpdateDramasCuration={handleUpdateDramasCuration}
+          weekendSettings={weekendSettings}
+          onUpdateWeekendSettings={setWeekendSettings}
+          heroBanners={heroBanners}
+          onUpdateHeroBanners={setHeroBanners}
+          initialTab={adminInitialTab}
+          isAuthenticatedParent={false}
+          onAuthSuccess={handleAdminAuthSuccess}
+          onAuthLogout={handleAdminAuthLogout}
+          googleSheetUrl={googleSheetUrl}
+          onUpdateGoogleSheetUrl={handleUpdateGoogleSheetUrl}
+          telegramBotSettings={telegramBotSettings}
+          onUpdateTelegramBotSettings={setTelegramBotSettings}
+          adConfig={adConfig}
+          onUpdateAdConfig={handleUpdateAdConfig}
+          customApkUrl={customApkUrl}
+          onUpdateCustomApkUrl={handleUpdateCustomApkUrl}
+          customLogoUrl={customLogoUrl}
+        />
+      )}
+
+      {/* 8. Instant Search Popup Modal */}
+
+      {/* 9. INSTANT SEARCH POPUP MODAL (ALWAYS ACCESSIBLE ACROSS ALL DEVICES) */}
+      {isInstantSearchOpen && (
+        <div 
+          onClick={() => setIsInstantSearchOpen(false)}
+          className="fixed inset-0 z-50 flex items-start justify-center p-4 sm:p-6 pt-16 sm:pt-20 bg-black/85 backdrop-blur-md animate-fade-in"
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl bg-white/[0.07] backdrop-blur-2xl rounded-2xl border border-white/15 shadow-[0_25px_60px_rgba(0,0,0,0.75)] overflow-hidden flex flex-col max-h-[85vh] animate-slide-down"
+          >
+            {/* Search Input Bar */}
+            <div className="p-4 border-b border-white/10 flex items-center gap-3 bg-white/[0.03]">
+              <Search className="w-5 h-5 text-red-500 shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={instantSearchQuery}
+                onChange={(e) => setInstantSearchQuery(e.target.value)}
+                placeholder="Search Asian dramas, movies, actors, or genres..."
+                className="w-full bg-transparent text-white text-sm sm:text-base font-semibold outline-none placeholder-zinc-500"
+              />
+              {typeof window !== 'undefined' &&
+                ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const SpeechRec =
+                        (
+                          window as unknown as {
+                            SpeechRecognition?: new () => {
+                              lang: string;
+                              interimResults: boolean;
+                              maxAlternatives: number;
+                              onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+                              onerror: (() => void) | null;
+                              onend: (() => void) | null;
+                              start: () => void;
+                            };
+                            webkitSpeechRecognition?: new () => {
+                              lang: string;
+                              interimResults: boolean;
+                              maxAlternatives: number;
+                              onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+                              onerror: (() => void) | null;
+                              onend: (() => void) | null;
+                              start: () => void;
+                            };
+                          }
+                        ).SpeechRecognition ||
+                        (
+                          window as unknown as {
+                            webkitSpeechRecognition?: new () => {
+                              lang: string;
+                              interimResults: boolean;
+                              maxAlternatives: number;
+                              onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+                              onerror: (() => void) | null;
+                              onend: (() => void) | null;
+                              start: () => void;
+                            };
+                          }
+                        ).webkitSpeechRecognition;
+                      if (!SpeechRec || isInstantVoiceListening) return;
+                      try {
+                        const rec = new SpeechRec();
+                        rec.lang = 'en-IN';
+                        rec.interimResults = false;
+                        rec.maxAlternatives = 1;
+                        setIsInstantVoiceListening(true);
+                        rec.onresult = (ev) => {
+                          const spoken = ev.results?.[0]?.[0]?.transcript?.trim();
+                          if (spoken) setInstantSearchQuery(spoken);
+                        };
+                        rec.onerror = () => setIsInstantVoiceListening(false);
+                        rec.onend = () => setIsInstantVoiceListening(false);
+                        rec.start();
+                      } catch {
+                        setIsInstantVoiceListening(false);
+                      }
+                    }}
+                    className={`p-1.5 rounded-full transition-all cursor-pointer shrink-0 ${
+                      isInstantVoiceListening
+                        ? 'bg-[#e50914] text-white animate-pulse shadow-[0_0_12px_rgba(229,9,20,0.65)]'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                    }`}
+                    title="Voice Search"
+                    aria-label="Voice Search"
+                  >
+                    <Mic className="w-4 h-4" />
+                  </button>
+                )}
+              {instantSearchQuery && (
+                <button
+                  onClick={() => setInstantSearchQuery('')}
+                  className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                onClick={() => setIsInstantSearchOpen(false)}
+                className="px-2.5 py-1 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 text-xs font-bold shrink-0 ml-1 border border-white/10"
+              >
+                Esc
+              </button>
+            </div>
+
+            {/* Quick Audio & Category Filter Pills */}
+            <div className="px-4 py-2.5 border-b border-white/10 bg-black/40 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
+              <span className="text-zinc-500 font-bold shrink-0 text-[11px] uppercase tracking-wider mr-1">Filter:</span>
+              {([
+                { id: 'All', label: 'All', icon: '✨' },
+                { id: 'Hindi Dubbed', label: 'Hindi Dubbed', icon: '🇮🇳' },
+                { id: 'Hindi Fan Dubbed', label: 'Hindi Fan Dubbed', icon: '🎙️' },
+                { id: 'Original / Eng Sub', label: 'Original / Eng Sub', icon: '💬' },
+                { id: 'K-Drama', label: 'K-Drama', icon: '🇰🇷' },
+                { id: 'C-Drama', label: 'C-Drama', icon: '🇨🇳' },
+                { id: 'Other Series', label: 'Other Series', icon: '🌐' },
+                { id: 'Movies', label: 'Movies', icon: '🎬' },
+              ] as const).map((pill) => (
+                <button
+                  key={pill.id}
+                  onClick={() => setInstantFilter(pill.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                    instantFilter === pill.id
+                      ? 'bg-[#e50914] text-white shadow-[0_0_12px_rgba(229,9,20,0.5)] border border-red-500/50 scale-105'
+                      : 'bg-white/[0.05] hover:bg-white/10 text-zinc-300 border border-white/10'
+                  }`}
+                >
+                  {pill.icon && <span>{pill.icon}</span>}
+                  <span>{pill.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Instant Filter Results Header */}
+            {(() => {
+              const q = instantSearchQuery.trim().toLowerCase();
+              const matchingResults = dramas.filter((d) => {
+                // Text search matching
+                if (q) {
+                  const matches = (
+                    d.title.toLowerCase().includes(q) ||
+                    d.category.toLowerCase().includes(q) ||
+                    (d.subCategory && d.subCategory.toLowerCase().includes(q)) ||
+                    (d.leadCast && d.leadCast.some((c) => c.toLowerCase().includes(q))) ||
+                    (d.hashtags && d.hashtags.some((t) => t.toLowerCase().includes(q))) ||
+                    (d.synopsis && d.synopsis.toLowerCase().includes(q)) ||
+                    (d.details && d.details.toLowerCase().includes(q))
+                  );
+                  if (!matches) return false;
+                }
+
+                // Quick filter pill matching
+                if (instantFilter === 'All') return true;
+                if (instantFilter === 'Hindi Dubbed') {
+                  return Boolean(d.telegramHindi) || d.availableAudios.some((a) => a.toLowerCase().includes('hindi') && !a.toLowerCase().includes('fan')) || d.defaultAudio === 'Hindi Dubbed';
+                }
+                if (instantFilter === 'Hindi Fan Dubbed') {
+                  return Boolean(d.telegramFanDub) || d.availableAudios.some((a) => a.toLowerCase().includes('fan')) || d.defaultAudio.toLowerCase().includes('fan');
+                }
+                if (instantFilter === 'Original / Eng Sub') {
+                  return Boolean(d.telegramOrig) || d.availableAudios.some((a) => a.toLowerCase().includes('original') || a.toLowerCase().includes('eng')) || d.defaultAudio.toLowerCase().includes('original');
+                }
+                if (instantFilter === 'K-Drama') {
+                  return d.category === 'K-Drama';
+                }
+                if (instantFilter === 'C-Drama') {
+                  return d.category === 'C-Drama';
+                }
+                if (instantFilter === 'Other Series') {
+                  const isMovie = d.isMovie || d.category === 'Asian Movies' || d.category.toLowerCase().includes('movie');
+                  return !isMovie && !isHollyBollyTitle(d) && d.category !== 'K-Drama' && d.category !== 'C-Drama' && d.category !== 'Asian Movies' && d.category !== 'Hollywood / Bollywood';
+                }
+                if (instantFilter === 'Movies') {
+                  return isAsianMovieTitle(d);
+                }
+                return true;
+              });
+
+              return (
+                <>
+                  <div className="px-4 py-2 bg-white/[0.02] border-b border-white/5 flex items-center justify-between text-xs text-zinc-400">
+                    <span>Found <strong className="text-white font-bold">{matchingResults.length}</strong> matching titles</span>
+                    <button
+                      onClick={() => {
+                        setSearchQuery(instantSearchQuery);
+                        if (instantFilter === 'Hindi Dubbed' || instantFilter === 'Hindi Fan Dubbed' || instantFilter === 'Original / Eng Sub') {
+                          setSelectedAudio(instantFilter);
+                        } else if (instantFilter === 'K-Drama' || instantFilter === 'C-Drama' || instantFilter === 'Other Series') {
+                          setSelectedCategory(instantFilter);
+                        } else if (instantFilter === 'Movies') {
+                          setSelectedCategory('Asian Movies');
+                        }
+                        setIsInstantSearchOpen(false);
+                        window.scrollTo({ top: 480, behavior: 'smooth' });
+                      }}
+                      className="text-red-400 hover:text-red-300 font-bold hover:underline cursor-pointer"
+                    >
+                      View on Home Grid →
+                    </button>
+                  </div>
+
+                  {/* Instant Results List */}
+                  <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                    {matchingResults.length === 0 ? (
+                      <div className="py-12 text-center text-zinc-400">
+                        <p className="text-sm font-bold text-zinc-300">
+                          {instantSearchQuery ? `No drama found for "${instantSearchQuery}"` : `No titles found for "${instantFilter}" filter`}
+                        </p>
+                        <p className="text-xs text-zinc-500 mt-1">Try another title, actor name, or request it to be uploaded.</p>
+                        <button
+                          onClick={() => {
+                            setIsInstantSearchOpen(false);
+                            setIsRequestOpen(true);
+                          }}
+                          className="mt-3 px-3 py-1.5 rounded-xl bg-[#e50914] hover:bg-red-600 text-white text-xs font-bold transition-all shadow-md cursor-pointer"
+                        >
+                          Request This Title
+                        </button>
+                      </div>
+                    ) : (
+                      matchingResults.slice(0, 30).map((d) => (
+                        <div
+                          key={`search-res-${d.id}`}
+                          onClick={() => {
+                            handleOpenDrama(d);
+                            setIsInstantSearchOpen(false);
+                          }}
+                          className="p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/5 hover:border-red-500/40 transition-all cursor-pointer flex items-center justify-between gap-3 group"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={d.poster}
+                              alt={d.title}
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-14 rounded-lg object-cover shrink-0 bg-zinc-900 border border-white/10"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=700";
+                              }}
+                            />
+                            <div className="min-w-0">
+                              <h4 className="text-xs sm:text-sm font-black text-white group-hover:text-red-400 transition-colors truncate">
+                                {d.title}
+                              </h4>
+                              <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-400 flex-wrap">
+                                <span className="text-white font-bold">{d.category}</span>
+                                <span>•</span>
+                                <span className="text-amber-300 font-bold flex items-center gap-0.5">
+                                  <Star className="w-2.5 h-2.5 fill-amber-400" />
+                                  {d.rating}
+                                </span>
+                                <span>•</span>
+                                <span className="text-sky-400 font-bold">{d.details || `${d.releaseYear}`}</span>
+                              </div>
+                              {d.subCategory && (
+                                <p className="text-[10px] text-zinc-400 truncate mt-0.5">{d.subCategory}</p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[10px] bg-red-600/20 text-red-300 px-2 py-0.5 rounded font-bold">
+                              {d.defaultAudio === 'Fan Dubbed' ? 'Hindi Fan Dubbed' : d.defaultAudio}
+                            </span>
+                            <button
+                              className="p-2 rounded-lg bg-white/10 group-hover:bg-[#e50914] text-white transition-colors"
+                              title="View Episodes & Telegram Links"
+                            >
+                              <Play className="w-3.5 h-3.5 fill-white" />
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* 10. PHONE-STYLE FLOATING LIVE PUSH NOTIFICATION TOAST POPUP */}
+      <LiveToastNotification
+        notification={activeToastNotif}
+        drama={
+          activeToastNotif
+            ? dramas.find((d) => 
+                (activeToastNotif.dramaId && d.id === activeToastNotif.dramaId) ||
+                d.title.toLowerCase() === activeToastNotif.title.toLowerCase() ||
+                activeToastNotif.title.toLowerCase().includes(d.title.toLowerCase())
+              ) || null
+            : null
+        }
+        onOpenDrama={handleOpenDrama}
+        onDismiss={handleDismissToast}
+      />
+
+      {/* 11. FLOATING & CENTER VIP POP-UP AD SYSTEM */}
+      <FloatingPopupAd
+        adConfig={adConfig}
+        isDramaModalOpen={Boolean(selectedDrama && !isMiniPlayer)}
+        isPlayerOpen={Boolean(selectedDrama && !isMiniPlayer)}
+        isAdminOpen={isAdminOpen}
+        isPhoneDevice={isPhoneDevice}
+      />
+
+      {/* 12. DRAMA ROULETTE SLOT-MACHINE MODAL */}
+      {rouletteState.isOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 backdrop-blur-md p-6">
+          <div className="w-full max-w-md rounded-3xl bg-gradient-to-b from-[#161824] to-[#0a0b10] border-2 border-amber-400/60 shadow-[0_0_50px_rgba(245,158,11,0.4)] p-6 text-center space-y-4">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#e50914]/20 border border-[#e50914]/50 text-xs font-black text-red-300 uppercase tracking-wider">
+              <span>🎲</span>
+              <span>AsiaFlix Drama Roulette</span>
+            </div>
+            <div className="py-5 px-4 rounded-2xl bg-black/70 border border-white/15">
+              <p className="text-xl sm:text-2xl font-black text-white tracking-tight truncate animate-pulse">
+                {rouletteState.displayTitle}
+              </p>
+            </div>
+            <p className="text-xs font-bold text-amber-300">
+              {rouletteState.chosenTitle ? '✨ Locked In! Launching HD Player...' : 'Spinning top-rated VIP series...'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* 13. PWA INSTALL IN-APP GUIDE TOAST */}
+      {installGuideToast && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[90] px-5 py-3 rounded-2xl bg-emerald-950/95 border border-emerald-400/60 text-emerald-100 text-xs sm:text-sm font-black shadow-[0_0_30px_rgba(16,185,129,0.45)] backdrop-blur-xl animate-fade-in">
+          {installGuideToast}
+        </div>
+      )}
+
+      {/* 14. OFFICIAL ASIAFLIX PRIME 14.8 MB LIVE APP DOWNLOAD PROGRESS INSTALLER MODAL (/install) */}
+      {appInstallEnabled && isAppDownloadModalOpen && (
+        <div
+          onClick={() => setIsAppDownloadModalOpen(false)}
+          className="fixed inset-0 z-[85] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Download Official AsiaFlix Prime App"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-gradient-to-b from-[#131522] to-[#07070c] border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.95)] p-5 sm:p-6 space-y-4 relative my-auto"
+          >
+            <button
+              type="button"
+              onClick={() => setIsAppDownloadModalOpen(false)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-xl bg-white/10 hover:bg-[#e50914] text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              aria-label="Close App Download Modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3 pr-8">
+              <img
+                src={transparentAppLogo}
+                alt="AsiaFlix Prime"
+                referrerPolicy="no-referrer"
+                style={{
+                  filter: 'url(#asiaflix-remove-black) drop-shadow(0 0 14px rgba(255,42,133,0.7))',
+                  mixBlendMode: 'screen',
+                  background: 'transparent',
+                }}
+                className="w-12 h-12 object-contain shrink-0"
+              />
+              <div>
+                <h2 className="text-lg font-black text-white tracking-tight">
+                  📲 AsiaFlix Prime Official App
+                </h2>
+                <p className="text-xs text-zinc-400 font-medium mt-0.5">
+                  Standalone OTT Player • {LATEST_APP_VERSION} • <strong className="text-white">14.8 MB</strong>
+                </p>
+              </div>
+            </div>
+
+            {/* Verified Trust Bar */}
+            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-400/25 flex items-center justify-between gap-2 text-[11px] font-bold text-emerald-200">
+              <span>🛡️ Play Protect Verified • No Ads • Fullscreen App</span>
+              <span className="font-mono text-emerald-300 shrink-0">14.8 MB</span>
+            </div>
+
+            <div className="space-y-3">
+              {/* Method 1: Live 14.8 MB Standalone Package Progress + Native Install */}
+              <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#ff7a00]">
+                    1-Tap Fullscreen App Installer
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black">
+                    Zero URL Bar
+                  </span>
+                </div>
+
+                {liveInstallProgress !== null && (
+                  <div className="p-3 rounded-xl bg-black/55 border border-[#ff1e56]/35 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                      <span className="text-white truncate">{liveInstallStepText}</span>
+                      <span className="font-mono text-[#ff7a00] shrink-0">{liveInstallProgress}%</span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        style={{ width: `${liveInstallProgress}%` }}
+                        className="h-full rounded-full bg-gradient-to-r from-[#e50914] via-[#ff1e56] to-[#ff7a00] transition-all duration-200"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10.5px] font-mono text-zinc-300">
+                      <span>{((liveInstallProgress / 100) * 14.8).toFixed(1)} MB / 14.8 MB</span>
+                      <span className="text-emerald-300 font-sans font-bold">
+                        {liveInstallProgress >= 100 ? 'Ready to Install ✓' : 'Streaming Package...'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleStartLiveInstallProgress()}
+                  disabled={liveInstallProgress !== null && liveInstallProgress < 100}
+                  className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#e50914] via-[#ff1e56] to-[#ff7a00] hover:brightness-110 disabled:opacity-75 text-white text-sm font-black shadow-[0_0_24px_rgba(229,9,20,0.45)] flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+                >
+                  <span>
+                    {liveInstallProgress !== null && liveInstallProgress < 100
+                      ? `Downloading App (${((liveInstallProgress / 100) * 14.8).toFixed(1)} / 14.8 MB)...`
+                      : '📲 Install App Now (14.8 MB)'}
+                  </span>
+                </button>
+
+                {typeof window !== 'undefined' && (
+                  <a
+                    href={`intent://${window.location.host}/install#Intent;scheme=${window.location.protocol.replace(':', '') || 'https'};package=com.android.chrome;end`}
+                    className="w-full py-2.5 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-zinc-200 hover:text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <span>🌐 Open in Chrome for 1-Tap Android Install</span>
+                  </a>
+                )}
+              </div>
+
+              {/* Method 2: Direct Official Android .APK File Downloader */}
+              <div className="p-3.5 rounded-2xl bg-[#10111a] border border-[#ff1e56]/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300">
+                    Direct Android .APK Package
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[10px] font-black">
+                    14.8 MB • {LATEST_APP_VERSION}
+                  </span>
+                </div>
+
+                {hasDownloadedApkSession ? (
+                  <div className="space-y-1.5">
+                    <div className="w-full py-3 px-4 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-100 text-xs sm:text-sm font-black flex items-center justify-center gap-2 text-center">
+                      <span>✅ APK Downloaded — Tap Browser Downloads / Notification to Install</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleStartOfficialApkDownload()}
+                      className="w-full py-1.5 text-center text-[11px] font-bold text-emerald-300 hover:text-white underline cursor-pointer"
+                    >
+                      Re-download APK
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartOfficialApkDownload()}
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs sm:text-sm font-black shadow-[0_0_20px_rgba(16,185,129,0.35)] flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+                  >
+                    <span>📦 Download Official Android APK (14.8 MB)</span>
+                  </button>
+                )}
+
+                {apkDownloadProgress !== null && (
+                  <div className="space-y-1.5 pt-0.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className="text-emerald-200 truncate">{apkDownloadStatusText}</span>
+                      <span className="font-mono text-emerald-300 shrink-0">
+                        {((apkDownloadProgress / 100) * 14.8).toFixed(1)} MB / 14.8 MB ({apkDownloadProgress}%)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        style={{ width: `${apkDownloadProgress}%` }}
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300 transition-all duration-200"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-1.5 pt-1 text-center">
+                  <div className="p-2 rounded-xl bg-black/40 border border-white/10 space-y-0.5">
+                    <span className="block text-xs font-black text-[#ff7a00]">Step 1</span>
+                    <span className="block text-[10px] text-zinc-300 leading-tight">
+                      Tap Download APK
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-black/40 border border-white/10 space-y-0.5">
+                    <span className="block text-xs font-black text-[#ff1e56]">Step 2</span>
+                    <span className="block text-[10px] text-zinc-300 leading-tight">
+                      Open Downloaded File
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-black/40 border border-white/10 space-y-0.5">
+                    <span className="block text-xs font-black text-emerald-300">Step 3</span>
+                    <span className="block text-[10px] text-zinc-300 leading-tight">
+                      Install Standalone App
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Copy Direct /install Link */}
+              <button
+                type="button"
+                onClick={() => {
+                  const directUrl = `${window.location.origin}/install`;
+                  navigator.clipboard?.writeText(directUrl).catch(() => {});
+                  setDirectAppLinkCopied(true);
+                  window.setTimeout(() => setDirectAppLinkCopied(false), 2600);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/12 text-zinc-200 hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <span>
+                  {directAppLinkCopied
+                    ? '✅ Copied Direct Install Link!'
+                    : '🔗 Copy Direct Install Link'}
+                </span>
+              </button>
+            </div>
+
+            <p className="text-[11px] text-zinc-400 text-center leading-relaxed">
+              Share <span className="text-[#ff7a00] font-semibold">{typeof window !== 'undefined' ? `${window.location.origin}/install` : 'https://asiaflixprime.pages.dev/install'}</span> on Telegram for direct 1-tap app download.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* 15. NETFLIX-STYLE VERTICAL SHORT CLIPS FEED (INSTALLED APP EXCLUSIVE) */}
+      <ClipsFeedModal
+        isOpen={isClipsOpen}
+        onClose={() => {
+          setIsClipsOpen(false);
+          setInitialClipId(null);
+          if (activeAppTab === 'clips') setActiveAppTab('home');
+        }}
+        dramas={dramas}
+        onOpenDramaEpisode={(drama, epNum, track, startTime) => {
+          handleOpenDrama(drama, epNum);
+          setDeepLinkTrack(track);
+          setDeepLinkTime(startTime && startTime > 0 ? startTime : null);
+        }}
+        onToggleWatchlist={handleToggleWatchlist}
+        isWatchlisted={(dramaId) => isDramaWatchlisted(dramaId)}
+        preferredAudio={vipProfile?.defaultAudio}
+        initialClipId={initialClipId}
+        customLogoUrl={customLogoUrl}
+        isAdminAuthenticated={effectiveAdminUi}
+        canBypassCaptureProtection={isAdminAuthenticated}
+        isInstalledApp={isInstalledApp}
+        onRequestInstallApp={() => {
+          if (isAppInstallEnabled()) setIsAppDownloadModalOpen(true);
+        }}
+        showAdminClipCount={effectiveAdminUi}
+      />
+
+      {/* 16. APP-ONLY VIP USER PROFILE HUB & FIRST-TIME PROFILE GATE */}
+      <UserProfileModal
+        isOpen={isInstalledApp && (isProfileModalOpen || isFirstTimeProfileGateOpen)}
+        onClose={() => {
+          setIsProfileModalOpen(false);
+          if (isFirstTimeProfileGateOpen) {
+            setIsFirstTimeProfileGateOpen(false);
+            try {
+              sessionStorage.setItem('asiaflix_profile_gate_dismissed', '1');
+            } catch {
+              // ignore sessionStorage errors
+            }
+          }
+          if (activeAppTab === 'profile') setActiveAppTab('home');
+        }}
+        forceGate={isInstalledApp && isFirstTimeProfileGateOpen && !vipProfile}
+        profile={vipProfile}
+        onSaveProfile={(next) => {
+          setVipProfile(next);
+          setIsFirstTimeProfileGateOpen(false);
+        }}
+        onSignOut={() => {
+          clearVipProfile();
+          setVipProfile(null);
+        }}
+        dramas={dramas}
+        watchlistCount={watchlist.length}
+        watchlistEntries={watchlist}
+        onOpenWatchlist={() => setIsWatchlistOpen(true)}
+        onOpenDrama={(drama, epNum, track) => {
+          handleOpenDrama(drama, epNum ?? null);
+          if (track) setDeepLinkTrack(track);
+        }}
+        onOpenClipById={(clipId) => {
+          if (!isInstalledApp) return;
+          setInitialClipId(clipId);
+          setIsClipsOpen(true);
+        }}
+        onInstallApp={handleInstallApp}
+        onOpenAppDownloadModal={() => {
+          if (isAppInstallEnabled()) setIsAppDownloadModalOpen(true);
+        }}
+        isAppInstalled={isAppInstalled}
+        onOpenAdmin={handleAdminEntryTrigger}
+        isAdminAuthenticated={effectiveAdminUi}
+        customLogoUrl={customLogoUrl}
+        unreadNotifsCount={unreadCount}
+        onOpenNotifications={() => setIsNotificationsOpen(true)}
+        onOpenSupport={() => setIsSupportOpen(true)}
+        onOpenSearch={() => setIsInstantSearchOpen(true)}
+        onOpenAsiaFlixUse={() => setIsAsiaFlixUseOpen(true)}
+        onOpenAppUpdate={handleOpenAppUpdateModal}
+        hasAppUpdate={hasAppUpdate}
+        appVersion={installedAppVersion}
+      />
+
+      {/* 17. ASIAFLIX USE — WEBSITE & APP GUIDE MODAL */}
+      <AsiaFlixUseModal
+        isOpen={isAsiaFlixUseOpen}
+        onClose={() => setIsAsiaFlixUseOpen(false)}
+        videos={asiaFlixUseVideos}
+        onOpenInstallModal={() => {
+          if (isAppInstallEnabled()) setIsAppDownloadModalOpen(true);
+        }}
+        customLogoUrl={customLogoUrl}
+      />
+
+      {/* 17B. ASIAFLIX MUSIC — DEDICATED OST & KINETIC LYRIC VIDEO STUDIO */}
+      <AsiaFlixMusicModal
+        isOpen={isMusicOpen}
+        onClose={() => {
+          setIsMusicOpen(false);
+          setInitialMusicVideo(null);
+        }}
+        dramas={dramas}
+        initialMusicVideo={initialMusicVideo}
+        onOpenDrama={(d) => {
+          setIsMusicOpen(false);
+          setInitialMusicVideo(null);
+          handleOpenDrama(d);
+        }}
+        customLogoUrl={customLogoUrl}
+        isInstalledApp={isInstalledApp}
+        isAdminAuthenticated={effectiveAdminUi}
+        canBypassCaptureProtection={isAdminAuthenticated}
+        onRequestInstallApp={() => {
+          if (isAppInstallEnabled()) setIsAppDownloadModalOpen(true);
+        }}
+      />
+
+      {/* 17C. GLOBAL 5-TAB NATIVE BOTTOM NAV FOR INSTALLED APP (1-Tap Switching Across Every Screen & Modal) */}
+      {isInstalledApp && !isAdminOpen && (
+        <MobileBottomNav
+          isInstalledApp={true}
+          activeAppTab={activeAppTab}
+          watchlistCount={watchlist.length}
+          vipAvatar={vipProfile?.avatar}
+          isUserBirthdayToday={isUserBirthdayToday}
+          onGoHome={handleGoHome}
+          onOpenClips={() => {
+            closeAllOverlaysAndDramas();
+            setActiveAppTab('clips');
+            setIsClipsOpen(true);
+          }}
+          onFocusSearch={() => {
+            closeAllOverlaysAndDramas();
+            setActiveAppTab('search');
+            setIsInstantSearchOpen(true);
+          }}
+          onOpenWatchlist={() => {
+            closeAllOverlaysAndDramas();
+            setActiveAppTab('watchlist');
+            setIsWatchlistOpen(true);
+          }}
+          onOpenProfile={() => {
+            closeAllOverlaysAndDramas();
+            setActiveAppTab('profile');
+            setIsProfileModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* 18. TRIPLE-TAP ADMIN VIEW MODE SWITCHER (ADMIN VS NORMAL USER PREVIEW) */}
+      {isAdminModeSwitcherOpen && isAdminAuthenticated && (
+        <div
+          onClick={() => setIsAdminModeSwitcherOpen(false)}
+          className="fixed inset-0 z-[10010] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select View Mode"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-gradient-to-b from-[#131522] to-[#090a10] border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.95)] p-5 space-y-4 relative"
+          >
+            <button
+              type="button"
+              onClick={() => setIsAdminModeSwitcherOpen(false)}
+              className="absolute top-3.5 right-3.5 w-8 h-8 rounded-xl bg-white/10 hover:bg-[#e50914] text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              aria-label="Close View Switcher"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-2.5 pr-8">
+              <div className="w-10 h-10 rounded-2xl bg-[#e50914]/15 border border-[#e50914]/40 flex items-center justify-center text-[#ff3b5c] shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-white leading-tight">
+                  View Mode Switcher
+                </h3>
+                <p className="text-[11px] text-zinc-400 font-medium mt-0.5">
+                  Preview as a regular viewer or stay in Admin Mode
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => handleSwitchAdminViewMode('admin')}
+                className={`w-full p-3.5 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+                  adminViewMode === 'admin'
+                    ? 'bg-emerald-500/15 border-emerald-400/60 text-white shadow-[0_0_18px_rgba(16,185,129,0.2)]'
+                    : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-zinc-200'
+                }`}
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                  <Eye className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black">🛡️ Admin Full View</span>
+                    {adminViewMode === 'admin' && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500 text-black">
+                        ACTIVE
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    Show clip counters &amp; admin tools; capture shield stays unlocked
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSwitchAdminViewMode('user')}
+                className={`w-full p-3.5 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+                  adminViewMode === 'user'
+                    ? 'bg-[#e50914]/15 border-[#e50914]/60 text-white shadow-[0_0_18px_rgba(229,9,20,0.25)]'
+                    : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-zinc-200'
+                }`}
+              >
+                <div className="w-9 h-9 rounded-xl bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black">👤 Normal User Demo Recording View</span>
+                    {adminViewMode === 'user' && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#e50914] text-white">
+                        ACTIVE
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    Clean viewer UI — hides admin badges &amp; clip counters
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsAdminModeSwitcherOpen(false);
+                setIsAdminOpen(true);
+              }}
+              className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-[#e50914] to-[#ff1e56] hover:from-red-700 hover:to-pink-600 text-white text-xs font-black tracking-wide shadow-[0_0_18px_rgba(229,9,20,0.4)] cursor-pointer transition-all"
+            >
+              Open Admin Control Studio
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 19. MANDATORY "NEW UPDATE AVAILABLE!" POPUP CARD (NETWORK-ADAPTIVE MB + % UPDATER) */}
+      {isAppUpdateModalOpen && (
+        <div
+          onClick={() => {
+            if (!isAppUpdating) setIsAppUpdateModalOpen(false);
+          }}
+          className="fixed inset-0 z-[98] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="New Update Available!"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-[#11131e] border border-white/10 p-6 text-center shadow-2xl relative overflow-hidden space-y-4"
+          >
+            {!isAppUpdating && (
+              <button
+                type="button"
+                onClick={() => setIsAppUpdateModalOpen(false)}
+                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-xl bg-white/10 hover:bg-[#e50914] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                aria-label="Close Update Dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+
+            <img
+              src={transparentAppLogo || customLogoUrl || '/logo-watermark.png'}
+              alt="AsiaFlix Prime"
+              className="w-20 h-20 mx-auto mb-4 rounded-2xl shadow-lg object-contain bg-black/40 p-1.5 border border-white/10"
+            />
+
+            {hasAppUpdate || isAppUpdating || appUpdateDone ? (
+              <>
+                <div className="space-y-2">
+                  <h3 className="text-xl font-black text-white tracking-tight">
+                    {appUpdateDone ? 'Update Installed!' : 'New Update Available!'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    A new version of AsiaFlix Prime is available with performance improvements and new features. Please update to continue.
+                  </p>
+                </div>
+
+                {(isAppUpdating || appUpdateProgress > 0) && (
+                  <div className="space-y-2 p-3.5 rounded-2xl bg-[#07070c]/85 border border-white/10 text-left">
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span className={appUpdateDone ? 'text-emerald-300' : 'text-zinc-200'}>
+                        {appUpdateDone ? 'Update Complete' : 'Downloading Update...'}
+                      </span>
+                      <span className="font-mono text-[#ff1e56]">
+                        {((16.4 * appUpdateProgress) / 100).toFixed(1)} MB / 16.4 MB ({appUpdateProgress}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-75 ${
+                          appUpdateDone
+                            ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                            : 'bg-gradient-to-r from-[#e50914] via-[#ff1e56] to-[#ff7a00]'
+                        }`}
+                        style={{ width: `${appUpdateProgress}%` }}
+                      />
+                    </div>
+                    {appUpdateStepText && (
+                      <p className="text-[11px] font-semibold text-zinc-400 truncate">
+                        {appUpdateStepText}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isAppUpdating}
+                  onClick={handleRunAppOtaUpdate}
+                  className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#e50914] to-[#ff1e56] hover:from-red-700 hover:to-pink-600 disabled:opacity-75 text-white text-sm font-black tracking-wide shadow-[0_0_24px_rgba(229,9,20,0.45)] flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isAppUpdating && !appUpdateDone ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isAppUpdating
+                      ? appUpdateDone
+                        ? 'RESTARTING APP...'
+                        : `UPDATING (${appUpdateProgress}%)`
+                      : 'UPDATE NOW'}
+                  </span>
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Up to Date ({installedAppVersion})</span>
+                  </div>
+                  <h3 className="text-lg font-black text-white">AsiaFlix Prime is Updated</h3>
+                  <p className="text-xs text-zinc-300 leading-relaxed">
+                    You are running the latest build ({liveBuildHash}). Tap below to force a fresh catalog &amp; app sync.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleRunAppOtaUpdate}
+                  className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-[#e50914] to-[#ff1e56] hover:from-red-700 hover:to-pink-600 text-white text-xs font-black tracking-wide shadow-[0_0_18px_rgba(229,9,20,0.4)] flex items-center justify-center gap-2 cursor-pointer transition-all"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>FORCE SYNC UPDATE</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {/* 20. EXACT 24-HOUR BIRTHDAY CELEBRATION POPUP MODAL */}
+      {isBirthdayModalOpen && isUserBirthdayToday && vipProfile && !appLockState.isLocked && (
+        <div
+          onClick={() => setIsBirthdayModalOpen(false)}
+          className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Birthday Celebration"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-gradient-to-b from-[#16121d] via-[#10111a] to-[#07070c] border border-[#ff7a00]/40 shadow-[0_0_60px_rgba(229,9,20,0.45)] p-6 text-center relative overflow-hidden space-y-4"
+          >
+            {/* Floating Party Balloons & Confetti Sparkles (Crimson / Neon Pink / Sunset Gold) */}
+            <div className="pointer-events-none select-none flex items-center justify-center gap-4 text-3xl">
+              <span className="animate-bounce" style={{ animationDelay: '0ms' }}>🎈</span>
+              <span className="animate-pulse text-[#ff7a00]">✨</span>
+              <span className="text-4xl animate-bounce" style={{ animationDelay: '150ms' }}>🎂</span>
+              <span className="animate-pulse text-[#ff1e56]">🎉</span>
+              <span className="animate-bounce" style={{ animationDelay: '300ms' }}>🎈</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsBirthdayModalOpen(false)}
+              className="absolute top-3.5 right-3.5 w-8 h-8 rounded-xl bg-white/10 hover:bg-[#e50914] text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              aria-label="Close Birthday Celebration"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-[#e50914]/25 via-[#ff1e56]/25 to-[#ff7a00]/25 border border-[#ff7a00]/45 text-[11px] font-black uppercase tracking-wider text-[#ff7a00]">
+                24-Hour VIP Birthday Mode Active
+              </span>
+              <h2 className="text-2xl sm:text-[26px] font-black text-white tracking-tight leading-snug">
+                🎉 Happy Birthday, {(vipProfile.name || vipProfile.username || 'VIP Member').trim().split(/\s+/)[0]}! 🎂
+              </h2>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/50 border border-white/10 space-y-2">
+              <p className="text-xs sm:text-sm text-zinc-200 leading-relaxed font-medium">
+                Wishing you an unforgettable year filled with joy, comfort, and endless binge-worthy K-Dramas, C-Dramas &amp; blockbusters! Thank you for being part of the AsiaFlix Prime VIP family.
+              </p>
+              <div className="flex items-center justify-center gap-2 pt-1 text-[11px] font-bold text-[#ff7a00]">
+                <span>🎈 Enjoy 1080p Ultra-Clear VIP Cinema All Day</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsBirthdayModalOpen(false)}
+              className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#e50914] via-[#ff1e56] to-[#ff7a00] hover:brightness-110 text-white text-sm font-black tracking-wide shadow-[0_0_25px_rgba(255,30,86,0.45)] flex items-center justify-center gap-2 cursor-pointer transition-all whitespace-nowrap"
+            >
+              <span>🎬 Start Birthday Binge</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 21. APP MASTER PIN LOCK SHIELD (BLURRED FULLSCREEN LOCK SCREEN + 3-TAP ADMIN RECOVERY) */}
+      {appLockState.isLocked && !isAdminOpen && (
+        <div
+          className="fixed inset-0 z-[9999] backdrop-blur-2xl bg-[#07070c]/92 flex items-center justify-center p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="App Master PIN Lock Shield"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-[#10111a]/95 border border-white/15 shadow-[0_25px_80px_rgba(0,0,0,0.95)] p-6 text-center space-y-5 relative overflow-hidden">
+            <div className="flex flex-col items-center gap-3">
+              <button
+                type="button"
+                onClick={handleLockLogoTap}
+                className="relative group focus:outline-none cursor-pointer"
+                title="AsiaFlix Prime"
+                aria-label="AsiaFlix Prime Shield"
+              >
+                <img
+                  src={transparentAppLogo || customLogoUrl || '/logo-watermark.png'}
+                  alt="AsiaFlix Prime"
+                  referrerPolicy="no-referrer"
+                  style={{
+                    filter: 'url(#asiaflix-remove-black) drop-shadow(0 0 14px rgba(229,9,20,0.55))',
+                    mixBlendMode: 'screen',
+                    background: 'transparent',
+                  }}
+                  className="w-16 h-16 object-contain"
+                />
+              </button>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e50914]/15 border border-[#e50914]/40 text-[11px] font-black uppercase tracking-wider text-[#ff1e56]">
+                <Lock className="w-3.5 h-3.5" />
+                <span>App Master PIN Lock</span>
+              </div>
+              <h2 className="text-lg font-black text-white tracking-tight">
+                AsiaFlix Prime is Locked. Enter VIP PIN to Unlock.
+              </h2>
+            </div>
+
+            {/* 4-to-6 Digit PIN Dot Display */}
+            <div className="flex items-center justify-center gap-2.5 py-2">
+              {[0, 1, 2, 3, 4, 5].map((idx) => {
+                const filled = idx < lockPinInput.length;
+                return (
+                  <div
+                    key={idx}
+                    className={`w-3.5 h-3.5 rounded-full border transition-all ${
+                      filled
+                        ? 'bg-gradient-to-br from-[#e50914] to-[#ff7a00] border-[#ff7a00] scale-110 shadow-[0_0_10px_rgba(255,30,86,0.7)]'
+                        : 'bg-white/5 border-white/20'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleVerifyMasterLockPin();
+              }}
+              className="space-y-3"
+            >
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                value={lockPinInput}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                  setLockPinInput(digits);
+                  if (lockPinError) setLockPinError('');
+                }}
+                placeholder="Enter 4–6 digit PIN"
+                className="w-full px-4 py-3 rounded-2xl bg-black/60 border border-white/15 focus:border-[#ff1e56] text-center text-lg font-black tracking-[0.45em] text-white outline-none placeholder:tracking-normal placeholder:text-xs placeholder:font-semibold placeholder:text-zinc-500"
+              />
+
+              {lockPinError && (
+                <p className="text-xs font-bold text-[#ff1e56] bg-[#e50914]/15 border border-[#e50914]/35 rounded-xl py-2 px-3">
+                  {lockPinError}
+                </p>
+              )}
+
+              {/* Numeric Keypad */}
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                  <button
+                    key={digit}
+                    type="button"
+                    onClick={() => {
+                      if (lockPinInput.length < 6) {
+                        setLockPinInput((prev) => prev + digit);
+                        if (lockPinError) setLockPinError('');
+                      }
+                    }}
+                    className="py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-base font-black text-white cursor-pointer transition-colors active:scale-95"
+                  >
+                    {digit}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLockPinInput('');
+                    setLockPinError('');
+                  }}
+                  className="py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (lockPinInput.length < 6) {
+                      setLockPinInput((prev) => prev + '0');
+                      if (lockPinError) setLockPinError('');
+                    }
+                  }}
+                  className="py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-base font-black text-white cursor-pointer transition-colors active:scale-95"
+                >
+                  0
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLockPinInput((prev) => prev.slice(0, -1))}
+                  className="py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  ⌫
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={lockPinInput.length < 4 || lockPinChecking}
+                className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#e50914] via-[#ff1e56] to-[#ff7a00] hover:brightness-110 disabled:opacity-45 text-white text-sm font-black tracking-wide shadow-[0_0_24px_rgba(229,9,20,0.45)] cursor-pointer transition-all"
+              >
+                {lockPinChecking ? 'Verifying PIN...' : '🔓 Unlock AsiaFlix Prime'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

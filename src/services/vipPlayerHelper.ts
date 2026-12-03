@@ -1,0 +1,4581 @@
+import { AudioType, DramaItem, MusicVideoItem } from '../types/drama';
+
+export const VIP_STATS_STORAGE_KEY = 'asiaflix_vip_stats';
+export const WATCH_TIMESTAMPS_STORAGE_KEY = 'asiaflix_watch_timestamps';
+export const SCENE_BOOKMARKS_STORAGE_KEY = 'asiaflix_scene_bookmarks';
+export const HYPE_VOTES_STORAGE_KEY = 'asiaflix_hype_votes';
+export const DANMAKU_STORAGE_KEY = 'asiaflix_danmaku_reactions';
+
+export const VIP_STATS_UPDATED_EVENT = 'asiaflix-vip-stats-updated';
+export const TIMESTAMPS_UPDATED_EVENT = 'asiaflix-timestamps-updated';
+
+export interface VipStats {
+  totalMinutes: number;
+  totalSecondsCarry: number;
+  episodesCompleted: number;
+  streakDays: number;
+  lastWatchDate: string;
+}
+
+export interface WatchTimestampEntry {
+  ep: number;
+  track: AudioType;
+  currentTime: number;
+  duration: number;
+  updatedAt: number;
+}
+
+export interface SceneBookmark {
+  id: string;
+  ep: number;
+  time: number;
+  label: string;
+  createdAt: number;
+}
+
+export interface DanmakuCue {
+  id: string;
+  time: number;
+  text: string;
+}
+
+export interface SubtitleCue {
+  id: number;
+  start: number;
+  end: number;
+  text: string;
+}
+
+export type HypeKey = 'must_watch' | 'chemistry' | 'mind_blowing' | 'emotional';
+
+export const HYPE_REACTIONS: Array<{
+  key: HypeKey;
+  emoji: string;
+  label: string;
+  glowClass: string;
+}> = [
+  {
+    key: 'must_watch',
+    emoji: '🔥',
+    label: 'Must Watch',
+    glowClass: 'border-red-500/60 bg-red-500/20 text-red-200 shadow-[0_0_20px_rgba(229,9,20,0.4)]',
+  },
+  {
+    key: 'chemistry',
+    emoji: '😍',
+    label: 'Best Chemistry',
+    glowClass: 'border-pink-500/60 bg-pink-500/20 text-pink-200 shadow-[0_0_20px_rgba(236,72,153,0.4)]',
+  },
+  {
+    key: 'mind_blowing',
+    emoji: '🤯',
+    label: 'Mind-Blowing',
+    glowClass: 'border-amber-500/60 bg-amber-500/20 text-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.4)]',
+  },
+  {
+    key: 'emotional',
+    emoji: '😭',
+    label: 'Emotional',
+    glowClass: 'border-sky-500/60 bg-sky-500/20 text-sky-200 shadow-[0_0_20px_rgba(14,165,233,0.4)]',
+  },
+];
+
+function getTodayDateString(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getYesterdayDateString(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function getVipStats(): VipStats {
+  const fallback: VipStats = {
+    totalMinutes: 0,
+    totalSecondsCarry: 0,
+    episodesCompleted: 0,
+    streakDays: 0,
+    lastWatchDate: '',
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(VIP_STATS_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return {
+      totalMinutes: Math.max(0, Number(parsed.totalMinutes) || 0),
+      totalSecondsCarry: Math.max(0, Number(parsed.totalSecondsCarry) || 0),
+      episodesCompleted: Math.max(0, Number(parsed.episodesCompleted) || 0),
+      streakDays: Math.max(0, Number(parsed.streakDays) || 0),
+      lastWatchDate: typeof parsed.lastWatchDate === 'string' ? parsed.lastWatchDate : '',
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveVipStats(stats: VipStats): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(VIP_STATS_STORAGE_KEY, JSON.stringify(stats));
+    window.dispatchEvent(new CustomEvent(VIP_STATS_UPDATED_EVENT, { detail: stats }));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function updateDailyStreak(stats: VipStats): VipStats {
+  const today = getTodayDateString();
+  const yesterday = getYesterdayDateString();
+  if (stats.lastWatchDate === today) {
+    return stats.streakDays === 0 ? { ...stats, streakDays: 1 } : stats;
+  }
+  if (stats.lastWatchDate === yesterday) {
+    return {
+      ...stats,
+      streakDays: Math.max(1, stats.streakDays + 1),
+      lastWatchDate: today,
+    };
+  }
+  return {
+    ...stats,
+    streakDays: 1,
+    lastWatchDate: today,
+  };
+}
+
+export function recordWatchSeconds(secondsDelta: number): VipStats {
+  const base = updateDailyStreak(getVipStats());
+  const nextCarry = base.totalSecondsCarry + Math.max(0, secondsDelta);
+  const addedMinutes = Math.floor(nextCarry / 60);
+  const updated: VipStats = {
+    ...base,
+    totalMinutes: base.totalMinutes + addedMinutes,
+    totalSecondsCarry: nextCarry % 60,
+  };
+  saveVipStats(updated);
+  return updated;
+}
+
+export function recordEpisodeCompleted(): VipStats {
+  const base = updateDailyStreak(getVipStats());
+  const updated: VipStats = {
+    ...base,
+    episodesCompleted: base.episodesCompleted + 1,
+  };
+  saveVipStats(updated);
+  return updated;
+}
+
+export interface VipRankMeta {
+  title: string;
+  badgeEmoji: string;
+  nextRankTitle: string | null;
+  nextRankMinutes: number | null;
+  progressPct: number;
+  gradientClass: string;
+}
+
+export function getVipRankMeta(totalMinutes: number): VipRankMeta {
+  if (totalMinutes > 400) {
+    return {
+      title: '👑 AsiaFlix Legend',
+      badgeEmoji: '👑',
+      nextRankTitle: null,
+      nextRankMinutes: null,
+      progressPct: 100,
+      gradientClass: 'from-amber-400 via-yellow-500 to-red-500 text-black border-amber-300/70',
+    };
+  }
+  if (totalMinutes >= 151) {
+    const pct = Math.min(100, Math.max(5, Math.round(((totalMinutes - 151) / (401 - 151)) * 100)));
+    return {
+      title: '🥇 Drama Master',
+      badgeEmoji: '🥇',
+      nextRankTitle: '👑 AsiaFlix Legend',
+      nextRankMinutes: 401,
+      progressPct: pct,
+      gradientClass: 'from-amber-500/25 to-red-500/25 text-amber-200 border-amber-400/50',
+    };
+  }
+  if (totalMinutes >= 31) {
+    const pct = Math.min(100, Math.max(5, Math.round(((totalMinutes - 31) / (151 - 31)) * 100)));
+    return {
+      title: '🥈 Binge Hunter',
+      badgeEmoji: '🥈',
+      nextRankTitle: '🥇 Drama Master',
+      nextRankMinutes: 151,
+      progressPct: pct,
+      gradientClass: 'from-slate-300/20 to-sky-500/20 text-sky-200 border-sky-400/45',
+    };
+  }
+  const pct = Math.min(100, Math.max(4, Math.round((totalMinutes / 31) * 100)));
+  return {
+    title: '🥉 Rookie',
+    badgeEmoji: '🥉',
+    nextRankTitle: '🥈 Binge Hunter',
+    nextRankMinutes: 31,
+    progressPct: pct,
+    gradientClass: 'from-orange-500/20 to-rose-500/20 text-orange-200 border-orange-400/45',
+  };
+}
+
+export function formatTimeSeconds(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return '0:00';
+  const sec = Math.floor(totalSeconds);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export function getWatchTimestamps(): Record<string, WatchTimestampEntry> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(WATCH_TIMESTAMPS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getWatchTimestampForDrama(dramaId: string): WatchTimestampEntry | null {
+  const all = getWatchTimestamps();
+  return all[dramaId] || null;
+}
+
+export function saveWatchTimestamp(dramaId: string, entry: WatchTimestampEntry): void {
+  if (typeof window === 'undefined' || !dramaId) return;
+  try {
+    const all = getWatchTimestamps();
+    all[dramaId] = entry;
+    localStorage.setItem(WATCH_TIMESTAMPS_STORAGE_KEY, JSON.stringify(all));
+    window.dispatchEvent(new CustomEvent(TIMESTAMPS_UPDATED_EVENT, { detail: { dramaId, entry } }));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function removeWatchTimestampItem(dramaId: string): Record<string, WatchTimestampEntry> {
+  if (typeof window === 'undefined' || !dramaId) return {};
+  try {
+    const all = getWatchTimestamps();
+    if (dramaId in all) {
+      delete all[dramaId];
+      localStorage.setItem(WATCH_TIMESTAMPS_STORAGE_KEY, JSON.stringify(all));
+      window.dispatchEvent(new CustomEvent(TIMESTAMPS_UPDATED_EVENT, { detail: { dramaId, removed: true } }));
+    }
+    return all;
+  } catch {
+    return getWatchTimestamps();
+  }
+}
+
+export function getSceneBookmarks(dramaId: string): SceneBookmark[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(SCENE_BOOKMARKS_STORAGE_KEY);
+    if (!raw) return [];
+    const map = JSON.parse(raw);
+    return Array.isArray(map?.[dramaId]) ? map[dramaId] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSceneBookmark(dramaId: string, bookmark: SceneBookmark): SceneBookmark[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(SCENE_BOOKMARKS_STORAGE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    const list: SceneBookmark[] = Array.isArray(map?.[dramaId]) ? map[dramaId] : [];
+    const next = [bookmark, ...list].slice(0, 24);
+    map[dramaId] = next;
+    localStorage.setItem(SCENE_BOOKMARKS_STORAGE_KEY, JSON.stringify(map));
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+export function deleteSceneBookmark(dramaId: string, bookmarkId: string): SceneBookmark[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(SCENE_BOOKMARKS_STORAGE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    const list: SceneBookmark[] = Array.isArray(map?.[dramaId]) ? map[dramaId] : [];
+    const next = list.filter((b) => b.id !== bookmarkId);
+    map[dramaId] = next;
+    localStorage.setItem(SCENE_BOOKMARKS_STORAGE_KEY, JSON.stringify(map));
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+export interface HypeVoteState {
+  counts: Record<HypeKey, number>;
+  userVoted: Record<HypeKey, boolean>;
+}
+
+export function getHypeVotes(dramaId: string, rating = 9.0): HypeVoteState {
+  const seed = hashSeed(dramaId);
+  const boost = rating >= 9.4 ? 1.5 : rating >= 9.0 ? 1.2 : 1.0;
+  const baseCounts: Record<HypeKey, number> = {
+    must_watch: Math.round((85 + (seed % 190)) * boost),
+    chemistry: Math.round((60 + ((seed >> 3) % 160)) * boost),
+    mind_blowing: Math.round((45 + ((seed >> 6) % 130)) * boost),
+    emotional: Math.round((40 + ((seed >> 9) % 120)) * boost),
+  };
+  const userVoted: Record<HypeKey, boolean> = {
+    must_watch: false,
+    chemistry: false,
+    mind_blowing: false,
+    emotional: false,
+  };
+  if (typeof window === 'undefined') return { counts: baseCounts, userVoted };
+  try {
+    const raw = localStorage.getItem(HYPE_VOTES_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const saved = parsed?.[dramaId];
+    if (saved && typeof saved === 'object') {
+      (Object.keys(userVoted) as HypeKey[]).forEach((k) => {
+        if (saved[k]) {
+          userVoted[k] = true;
+          baseCounts[k] += 1;
+        }
+      });
+    }
+  } catch {
+    // ignore
+  }
+  return { counts: baseCounts, userVoted };
+}
+
+export function toggleHypeVote(dramaId: string, key: HypeKey, rating = 9.0): HypeVoteState {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(HYPE_VOTES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const curr = parsed?.[dramaId] || {};
+      curr[key] = !curr[key];
+      parsed[dramaId] = curr;
+      localStorage.setItem(HYPE_VOTES_STORAGE_KEY, JSON.stringify(parsed));
+    } catch {
+      // ignore
+    }
+  }
+  return getHypeVotes(dramaId, rating);
+}
+
+export function getDanmakuCues(dramaId: string, epNum: number): DanmakuCue[] {
+  const key = `${dramaId}-ep-${epNum}`;
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(DANMAKU_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (Array.isArray(parsed?.[key])) {
+      return parsed[key];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export function addDanmakuCue(dramaId: string, epNum: number, time: number, text: string): DanmakuCue[] {
+  const key = `${dramaId}-ep-${epNum}`;
+  const existing = getDanmakuCues(dramaId, epNum);
+  const nextCue: DanmakuCue = {
+    id: `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    time: Math.max(0, Math.round(time)),
+    text,
+  };
+  const next = [...existing, nextCue].slice(-80);
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(DANMAKU_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      parsed[key] = next;
+      localStorage.setItem(DANMAKU_STORAGE_KEY, JSON.stringify(parsed));
+    } catch {
+      // ignore
+    }
+  }
+  return next;
+}
+
+export interface UniversalMirrorOption {
+  label: string;
+  url: string;
+}
+
+export interface AsyncStreamProviderMeta {
+  provider: 'archive' | 'okru' | 'vk';
+  id: string;
+  rawUrl: string;
+}
+
+export interface UniversalResolvedVideo {
+  type: 'video' | 'iframe';
+  src: string;
+  mirrors: UniversalMirrorOption[];
+  asyncProvider?: AsyncStreamProviderMeta;
+}
+
+export interface ExtractedQualityStream {
+  quality: string;
+  label: string;
+  height: number;
+  mbPerMin?: number;
+  sizeBytes?: number;
+  url: string;
+  proxiedUrl: string;
+}
+
+export interface ExtractedNativeStreamResult {
+  ok: boolean;
+  provider?: 'okru' | 'vk' | 'archive';
+  id?: string;
+  title?: string;
+  hlsUrl?: string;
+  proxiedHlsUrl?: string;
+  streams: ExtractedQualityStream[];
+  error?: string;
+}
+
+const archiveOrgResolvedCache = new Map<string, string>();
+const archiveOrgMultiCache = new Map<string, ExtractedQualityStream[]>();
+const okVkExtractedCache = new Map<string, ExtractedNativeStreamResult>();
+const archiveOrgInflight = new Map<string, Promise<ExtractedQualityStream[]>>();
+const okVkInflight = new Map<string, Promise<ExtractedNativeStreamResult>>();
+
+const ARCHIVE_SESSION_KEY = 'asiaflix_archive_stream_cache_v1';
+const ARCHIVE_MULTI_SESSION_KEY = 'asiaflix_archive_multi_cache_v1';
+const OKVK_SESSION_KEY = 'asiaflix_okvk_stream_cache_v1';
+const ARCHIVE_TTL_MS = 60 * 60 * 1000; // 60 minutes
+const OKVK_TTL_MS = 15 * 60 * 1000; // 15 minutes
+
+function readSessionCacheEntry<T>(storageKey: string, entryKey: string): T | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(storageKey);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, { value: T; expiresAt: number }>;
+    const entry = map?.[entryKey];
+    if (!entry || typeof entry.expiresAt !== 'number' || entry.expiresAt <= Date.now()) {
+      return null;
+    }
+    return entry.value;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionCacheEntry<T>(storageKey: string, entryKey: string, value: T, ttlMs: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = sessionStorage.getItem(storageKey);
+    const map = raw ? (JSON.parse(raw) as Record<string, { value: T; expiresAt: number }>) : {};
+    const now = Date.now();
+    // Prune expired entries & cap size at 40 entries
+    const cleaned: Record<string, { value: T; expiresAt: number }> = {};
+    for (const [k, v] of Object.entries(map)) {
+      if (v && typeof v.expiresAt === 'number' && v.expiresAt > now) {
+        cleaned[k] = v;
+      }
+    }
+    const keys = Object.keys(cleaned);
+    if (keys.length >= 40) {
+      delete cleaned[keys[0]];
+    }
+    cleaned[entryKey] = { value, expiresAt: now + ttlMs };
+    sessionStorage.setItem(storageKey, JSON.stringify(cleaned));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function getCachedArchiveOrgMultiQualityStreams(identifier: string): ExtractedQualityStream[] | null {
+  const cleanId = decodeURIComponent((identifier || '').trim());
+  if (!cleanId) return null;
+  const mem = archiveOrgMultiCache.get(cleanId);
+  if (mem && mem.length > 0) return mem;
+  const sess = readSessionCacheEntry<ExtractedQualityStream[]>(ARCHIVE_MULTI_SESSION_KEY, cleanId);
+  if (sess && Array.isArray(sess) && sess.length > 0) {
+    archiveOrgMultiCache.set(cleanId, sess);
+    return sess;
+  }
+  return null;
+}
+
+export function getCachedArchiveOrgDirectStream(identifier: string): string | null {
+  const cleanId = decodeURIComponent((identifier || '').trim());
+  if (!cleanId) return null;
+  const multi = getCachedArchiveOrgMultiQualityStreams(cleanId);
+  if (multi && multi.length > 0) return multi[0].url;
+  const mem = archiveOrgResolvedCache.get(cleanId);
+  if (mem) return mem;
+  const sess = readSessionCacheEntry<string>(ARCHIVE_SESSION_KEY, cleanId);
+  if (sess) {
+    archiveOrgResolvedCache.set(cleanId, sess);
+    return sess;
+  }
+  return null;
+}
+
+export function getCachedOkRuOrVkNativeStream(rawUrl: string): ExtractedNativeStreamResult | null {
+  const key = (rawUrl || '').trim();
+  if (!key) return null;
+  const mem = okVkExtractedCache.get(key);
+  if (mem && mem.ok) return mem;
+  const sess = readSessionCacheEntry<ExtractedNativeStreamResult>(OKVK_SESSION_KEY, key);
+  if (sess && sess.ok) {
+    okVkExtractedCache.set(key, sess);
+    return sess;
+  }
+  return null;
+}
+
+export async function resolveArchiveOrgMultiQualityStreams(
+  identifier: string
+): Promise<ExtractedQualityStream[]> {
+  const cleanId = decodeURIComponent((identifier || '').trim());
+  if (!cleanId) return [];
+
+  const cached = getCachedArchiveOrgMultiQualityStreams(cleanId);
+  if (cached) return cached;
+
+  const existingInflight = archiveOrgInflight.get(cleanId);
+  if (existingInflight) return existingInflight;
+
+  const reqPromise = (async (): Promise<ExtractedQualityStream[]> => {
+    try {
+      const resp = await fetch(`https://archive.org/metadata/${encodeURIComponent(cleanId)}`);
+      if (!resp.ok) return [];
+      const data = (await resp.json()) as {
+        files?: Array<{
+          name?: string;
+          format?: string;
+          height?: string | number;
+          width?: string | number;
+          size?: string | number;
+          source?: string;
+        }>;
+      };
+
+      const files = Array.isArray(data?.files) ? data.files : [];
+      const videoFiles = files.filter((f) => {
+        const name = (f.name || '').toLowerCase();
+        return /\.(mp4|m4v|webm|mkv|mov|ogv)$/i.test(name) && !name.includes('__ia_thumb');
+      });
+
+      if (videoFiles.length === 0) return [];
+
+      const buildDirectUrl = (fileName: string) => {
+        const encodedFilePath = fileName
+          .split('/')
+          .map((seg) => encodeURIComponent(seg))
+          .join('/');
+        return `https://archive.org/download/${encodeURIComponent(cleanId)}/${encodedFilePath}`;
+      };
+
+      const scoreFile = (f: (typeof videoFiles)[number]): number => {
+        const name = (f.name || '').toLowerCase();
+        const format = (f.format || '').toLowerCase();
+        let score = 0;
+        if (name.endsWith('.mp4')) score += 100000;
+        else if (name.endsWith('.m4v') || name.endsWith('.webm')) score += 60000;
+        else if (name.endsWith('.mkv') || name.endsWith('.mov')) score += 30000;
+
+        if (format.includes('mpeg4') || format.includes('h.264') || format.includes('mp4')) score += 25000;
+        if (f.source === 'original') score += 12000;
+        else if (f.source === 'derivative' && !name.endsWith('.ia.mp4')) score += 4000;
+        if (name.endsWith('.ia.mp4')) score -= 6000;
+        const height = Number(f.height) || 0;
+        score += height * 25;
+        const sizeMb = Math.min(4000, (Number(f.size) || 0) / (1024 * 1024));
+        score += sizeMb;
+        return score;
+      };
+
+      const sorted = [...videoFiles].sort((a, b) => scoreFile(b) - scoreFile(a));
+      const streams: ExtractedQualityStream[] = [];
+      const seenUrls = new Set<string>();
+
+      const addTier = (
+        f: (typeof videoFiles)[number] | undefined,
+        tier: { quality: string; label: string; defaultHeight: number; mbPerMin: number }
+      ) => {
+        if (!f?.name) return;
+        const url = buildDirectUrl(f.name);
+        if (seenUrls.has(url)) return;
+        seenUrls.add(url);
+        const rawH = Number(f.height) || tier.defaultHeight;
+        streams.push({
+          quality: tier.quality,
+          label: tier.label,
+          height: tier.quality === 'full' ? Math.max(1080, rawH) : tier.defaultHeight,
+          mbPerMin: tier.mbPerMin,
+          sizeBytes: Number(f.size) || undefined,
+          url,
+          proxiedUrl: url,
+        });
+      };
+
+      const bestFile = sorted[0];
+      const saverFile =
+        sorted.find((f) => (f.name || '').toLowerCase().endsWith('.ia.mp4')) ||
+        sorted.find((f) => {
+          const h = Number(f.height) || 0;
+          return h > 0 && h <= 540;
+        }) ||
+        (sorted.length > 1 ? sorted[sorted.length - 1] : undefined);
+
+      const midFile =
+        sorted.find(
+          (f) =>
+            f !== bestFile &&
+            f !== saverFile &&
+            ((Number(f.height) || 0) >= 640 && (Number(f.height) || 0) <= 900)
+        ) || (sorted.length >= 3 ? sorted[1] : undefined);
+
+      addTier(bestFile, { quality: 'full', label: '1080p FHD', defaultHeight: 1080, mbPerMin: 15 });
+      addTier(midFile, { quality: 'hd', label: '720p HD', defaultHeight: 720, mbPerMin: 8 });
+      if (saverFile && saverFile !== bestFile) {
+        addTier(saverFile, { quality: 'sd', label: '480p Saver', defaultHeight: 480, mbPerMin: 3.5 });
+      }
+
+      if (streams.length > 0) {
+        archiveOrgMultiCache.set(cleanId, streams);
+        archiveOrgResolvedCache.set(cleanId, streams[0].url);
+        writeSessionCacheEntry(ARCHIVE_MULTI_SESSION_KEY, cleanId, streams, ARCHIVE_TTL_MS);
+        writeSessionCacheEntry(ARCHIVE_SESSION_KEY, cleanId, streams[0].url, ARCHIVE_TTL_MS);
+      }
+
+      return streams;
+    } catch {
+      return [];
+    } finally {
+      archiveOrgInflight.delete(cleanId);
+    }
+  })();
+
+  archiveOrgInflight.set(cleanId, reqPromise);
+  return reqPromise;
+}
+
+export async function resolveArchiveOrgDirectStream(identifier: string): Promise<string | null> {
+  const streams = await resolveArchiveOrgMultiQualityStreams(identifier);
+  return streams[0]?.url || null;
+}
+
+export async function resolveOkRuOrVkNativeStream(
+  rawUrl: string,
+  bypassCache = false
+): Promise<ExtractedNativeStreamResult> {
+  const key = rawUrl.trim();
+  if (!bypassCache) {
+    const cached = getCachedOkRuOrVkNativeStream(key);
+    if (cached) return cached;
+  }
+
+  const existingInflight = !bypassCache ? okVkInflight.get(key) : undefined;
+  if (existingInflight) return existingInflight;
+
+  const reqPromise = (async (): Promise<ExtractedNativeStreamResult> => {
+    const attemptExtract = async (): Promise<ExtractedNativeStreamResult> => {
+      try {
+        const resp = await fetch(`/api/okru-stream?url=${encodeURIComponent(key)}`);
+        const data = (await resp.json()) as ExtractedNativeStreamResult;
+        if (data && data.ok) {
+          return data;
+        }
+        return {
+          ok: false,
+          streams: [],
+          error: data?.error || 'Could not extract direct stream URL',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          streams: [],
+          error: err instanceof Error ? err.message : 'Extractor network error',
+        };
+      }
+    };
+
+    try {
+      let data = await attemptExtract();
+      if (!data.ok) {
+        await new Promise((r) => setTimeout(r, 550));
+        data = await attemptExtract();
+      }
+      if (data.ok) {
+        okVkExtractedCache.set(key, data);
+        writeSessionCacheEntry(OKVK_SESSION_KEY, key, data, OKVK_TTL_MS);
+      }
+      return data;
+    } finally {
+      okVkInflight.delete(key);
+    }
+  })();
+
+  if (!bypassCache) {
+    okVkInflight.set(key, reqPromise);
+  }
+  return reqPromise;
+}
+
+const archiveOrgAudioCache = new Map<string, string>();
+const archiveOrgAudioInflight = new Map<string, Promise<string | null>>();
+
+export function parseArchiveOrgAudioCandidate(rawUrl: string): { id: string; hasDirectMediaFile: boolean } | null {
+  const m = (rawUrl || '').trim().match(
+    /^https?:\/\/(?:[\w-]+\.)?archive\.org\/(?:details|embed|download|stream)\/([^/?#]+)(\/[^?#]+)?/i
+  );
+  if (!m) return null;
+  const id = m[1];
+  const filePart = m[2] || '';
+  const hasDirectMediaFile =
+    Boolean(filePart && filePart !== '/') &&
+    /\.(mp3|m4a|aac|ogg|opus|wav|mp4|m4v|m3u8|webm|mkv|mov)$/i.test(filePart.split(/[?#]/)[0]);
+  return { id, hasDirectMediaFile };
+}
+
+export async function resolveArchiveOrgAudioStream(identifier: string): Promise<string | null> {
+  const cleanId = decodeURIComponent((identifier || '').trim());
+  if (!cleanId) return null;
+
+  const mem = archiveOrgAudioCache.get(cleanId);
+  if (mem) return mem;
+
+  const inflight = archiveOrgAudioInflight.get(cleanId);
+  if (inflight) return inflight;
+
+  const task = (async (): Promise<string | null> => {
+    try {
+      const resp = await fetch(`https://archive.org/metadata/${encodeURIComponent(cleanId)}`);
+      if (!resp.ok) return null;
+      const data = (await resp.json()) as {
+        files?: Array<{
+          name?: string;
+          format?: string;
+          height?: string | number;
+          size?: string | number;
+          source?: string;
+        }>;
+      };
+      const files = Array.isArray(data?.files) ? data.files : [];
+      if (files.length === 0) return null;
+
+      const buildDirectUrl = (fileName: string) => {
+        const encodedFilePath = fileName
+          .split('/')
+          .map((seg) => encodeURIComponent(seg))
+          .join('/');
+        return `https://archive.org/download/${encodeURIComponent(cleanId)}/${encodedFilePath}`;
+      };
+
+      // Priority 1: Dedicated audio files (.mp3, .m4a, .aac, .ogg, .opus, .wav)
+      const audioFiles = files.filter((f) => {
+        const name = (f.name || '').toLowerCase();
+        return /\.(mp3|m4a|aac|ogg|opus|wav)$/i.test(name) && !name.includes('__ia_thumb');
+      });
+
+      if (audioFiles.length > 0) {
+        const scoredAudio = [...audioFiles].sort((a, b) => {
+          const score = (f: (typeof audioFiles)[number]) => {
+            const name = (f.name || '').toLowerCase();
+            let s = 0;
+            if (name.endsWith('.mp3')) s += 50000;
+            else if (name.endsWith('.m4a') || name.endsWith('.aac')) s += 40000;
+            else if (name.endsWith('.ogg') || name.endsWith('.opus')) s += 25000;
+            if (f.source === 'original') s += 10000;
+            if (name.includes('sample') || name.includes('preview')) s -= 20000;
+            return s;
+          };
+          return score(b) - score(a);
+        });
+        const bestAudio = scoredAudio[0];
+        if (bestAudio?.name) {
+          const url = buildDirectUrl(bestAudio.name);
+          archiveOrgAudioCache.set(cleanId, url);
+          return url;
+        }
+      }
+
+      // Priority 2: Video container (.mp4, .m4v, .mkv, .webm) when dubbed audio is hosted as video
+      const videoFiles = files.filter((f) => {
+        const name = (f.name || '').toLowerCase();
+        return /\.(mp4|m4v|mkv|webm|mov)$/i.test(name) && !name.includes('__ia_thumb');
+      });
+
+      if (videoFiles.length > 0) {
+        const scoredVideo = [...videoFiles].sort((a, b) => {
+          const score = (f: (typeof videoFiles)[number]) => {
+            const name = (f.name || '').toLowerCase();
+            const h = Number(f.height) || 0;
+            let s = 0;
+            if (name.endsWith('.mp4')) s += 40000;
+            else if (name.endsWith('.m4v') || name.endsWith('.webm')) s += 25000;
+            // Prefer lighter bandwidth tier when using video only for its audio track
+            if (h > 0 && h <= 480) s += 12000;
+            else if (h > 0 && h <= 720) s += 8000;
+            if (name.endsWith('.ia.mp4')) s += 5000;
+            return s;
+          };
+          return score(b) - score(a);
+        });
+        const bestVid = scoredVideo[0];
+        if (bestVid?.name) {
+          const url = buildDirectUrl(bestVid.name);
+          archiveOrgAudioCache.set(cleanId, url);
+          return url;
+        }
+      }
+
+      return null;
+    } catch {
+      return null;
+    } finally {
+      archiveOrgAudioInflight.delete(cleanId);
+    }
+  })();
+
+  archiveOrgAudioInflight.set(cleanId, task);
+  return task;
+}
+
+export async function preResolveStreamUrl(rawUrl?: string): Promise<void> {
+  if (!rawUrl) return;
+  const meta = resolveUniversalVideoSource(rawUrl, 0);
+  if (meta.asyncProvider?.provider === 'archive') {
+    await resolveArchiveOrgDirectStream(meta.asyncProvider.id);
+  } else if (meta.asyncProvider?.provider === 'okru' || meta.asyncProvider?.provider === 'vk') {
+    await resolveOkRuOrVkNativeStream(meta.asyncProvider.rawUrl);
+  }
+}
+
+export function isExternalAudioFileUrl(rawUrl?: string): boolean {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return false;
+  return /\.(mp3|m4a|wav|ogg|aac)(\?.*|#.*|$)/i.test(trimmed);
+}
+
+export function buildRawAudioFallbackUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (/huggingface\.co/i.test(trimmed)) {
+    let next = trimmed.replace(/\/blob\//i, '/resolve/');
+    if (!/[?&]download=true\b/i.test(next)) {
+      next += (next.includes('?') ? '&' : '?') + 'download=true';
+    }
+    return next;
+  }
+  return trimmed;
+}
+
+export function normalizeUniversalAssetUrl(rawUrl: string): string {
+  let trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+
+  // 1. Hugging Face /blob/ -> /resolve/ and strip ?download=true for direct HTTP 206 streaming
+  if (/huggingface\.co/i.test(trimmed)) {
+    if (/\/blob\//i.test(trimmed)) {
+      trimmed = trimmed.replace(/\/blob\//i, '/resolve/');
+    }
+    if (isExternalAudioFileUrl(trimmed) || /\.(mp4|m4v|webm|mkv|mov|m3u8)(\?.*|#.*|$)/i.test(trimmed)) {
+      trimmed = trimmed
+        .replace(/\?download=true$/i, '')
+        .replace(/([?&])download=true(&)/gi, '$1')
+        .replace(/&download=true$/i, '');
+    }
+  }
+
+  // 2. GitHub /blob/ -> raw.githubusercontent.com
+  const ghBlobMatch = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+  if (ghBlobMatch) {
+    trimmed = `https://raw.githubusercontent.com/${ghBlobMatch[1]}/${ghBlobMatch[2]}/${ghBlobMatch[3]}`;
+  }
+
+  // 3. Archive.org /details/ or /embed/ <id>/<file> -> /download/<id>/<file> ONLY when an actual filename exists
+  const archiveMatch = trimmed.match(/^https?:\/\/(?:www\.)?archive\.org\/(?:details|embed|download)\/([^/?#]+)(\/[^?#]+)?/i);
+  if (archiveMatch) {
+    const id = archiveMatch[1];
+    const filePart = archiveMatch[2] || '';
+    if (filePart && filePart.length > 1) {
+      trimmed = `https://archive.org/download/${id}${filePart}`;
+    }
+  }
+
+  // 4. Google Drive share URL -> direct download when used for audio/srt assets
+  const gdriveDirectMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (gdriveDirectMatch) {
+    return `https://drive.google.com/uc?export=download&id=${gdriveDirectMatch[1]}`;
+  }
+
+  return trimmed;
+}
+
+export function isDeadExternalAudioUrl(rawUrl?: string): boolean {
+  if (!rawUrl) return true;
+  return !/^https?:\/\//i.test(rawUrl.trim());
+}
+
+export function buildProxiedMediaUrl(rawUrl: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/api/okru-proxy')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const proxyHosts = [
+      'catbox.moe',
+      'huggingface.co',
+      'hf.co',
+      'cdn-lfs.huggingface.co',
+      'cdn-lfs-us-1.huggingface.co',
+      'raw.githubusercontent.com',
+      'github.com',
+      'objects.githubusercontent.com',
+      'drive.google.com',
+      'googleusercontent.com',
+      'archive.org',
+    ];
+    if (proxyHosts.some((h) => host === h || host.endsWith(`.${h}`))) {
+      return `/api/okru-proxy?url=${encodeURIComponent(trimmed)}&ref=${encodeURIComponent(`${parsed.origin}/`)}`;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return trimmed;
+}
+
+export function isExtractorAudioUrl(rawUrl?: string): boolean {
+  if (!rawUrl) return false;
+  const trimmed = rawUrl.trim();
+  if (/(?:ok\.ru|odnoklassniki\.ru|vk\.com|vkvideo\.ru)\/(?:video|videoembed|live)/i.test(trimmed)) {
+    return true;
+  }
+  const arch = parseArchiveOrgAudioCandidate(trimmed);
+  if (arch && !arch.hasDirectMediaFile) {
+    return true;
+  }
+  return false;
+}
+
+export function getCachedExternalAudioResolution(
+  rawAudioUrl?: string
+): { src: string; isHls: boolean } | null {
+  const trimmed = (rawAudioUrl || '').trim();
+  if (!trimmed) return null;
+
+  if (/(?:ok\.ru|odnoklassniki\.ru|vk\.com|vkvideo\.ru)\/(?:video|videoembed|live)/i.test(trimmed)) {
+    const cached = getCachedOkRuOrVkNativeStream(trimmed);
+    if (cached && cached.ok && (cached.streams.length > 0 || cached.proxiedHlsUrl)) {
+      const sortedLow = [...cached.streams].sort((a, b) => (a.height || 9999) - (b.height || 9999));
+      const src = sortedLow[0]?.proxiedUrl || cached.proxiedHlsUrl || '';
+      if (src) {
+        return { src, isHls: !sortedLow[0]?.proxiedUrl && Boolean(cached.proxiedHlsUrl) };
+      }
+    }
+    return null;
+  }
+
+  const arch = parseArchiveOrgAudioCandidate(trimmed);
+  if (arch && !arch.hasDirectMediaFile) {
+    const mem = archiveOrgAudioCache.get(decodeURIComponent(arch.id));
+    if (mem) return { src: mem, isHls: false };
+    return null;
+  }
+
+  return null;
+}
+
+export async function resolveExternalAudioStream(
+  rawAudioUrl: string
+): Promise<{ ok: boolean; src: string; isHls: boolean; error?: string }> {
+  const trimmed = (rawAudioUrl || '').trim();
+  if (!trimmed || isDeadExternalAudioUrl(trimmed)) {
+    return { ok: false, src: '', isHls: false, error: 'Invalid or unavailable audio URL.' };
+  }
+
+  // 1. OK.ru / VK Video Extractor (pick lowest-bandwidth progressive MP4 or proxied HLS)
+  if (/(?:ok\.ru|odnoklassniki\.ru|vk\.com|vkvideo\.ru)\/(?:video|videoembed|live)/i.test(trimmed)) {
+    const res = await resolveOkRuOrVkNativeStream(trimmed, false);
+    if (res.ok && (res.streams.length > 0 || res.proxiedHlsUrl)) {
+      const sortedLow = [...res.streams].sort((a, b) => (a.height || 9999) - (b.height || 9999));
+      const src = sortedLow[0]?.proxiedUrl || res.proxiedHlsUrl || '';
+      if (src) {
+        return {
+          ok: true,
+          src,
+          isHls: !sortedLow[0]?.proxiedUrl && Boolean(res.proxiedHlsUrl),
+        };
+      }
+    }
+    return {
+      ok: false,
+      src: '',
+      isHls: false,
+      error: res.error || 'Could not extract OK.ru/VK audio stream.',
+    };
+  }
+
+  // 2. Archive.org Item Page / Embed Extractor (prefer .mp3/.m4a/.aac/.ogg/.opus/.wav, fallback .mp4/.m4v/.mkv/.webm)
+  const arch = parseArchiveOrgAudioCandidate(trimmed);
+  if (arch) {
+    if (arch.hasDirectMediaFile) {
+      const direct = normalizeUniversalAssetUrl(trimmed);
+      return {
+        ok: Boolean(direct),
+        src: direct,
+        isHls: /\.m3u8(\?|$)/i.test(direct),
+      };
+    }
+    const resolvedArchive = await resolveArchiveOrgAudioStream(arch.id);
+    if (resolvedArchive) {
+      return { ok: true, src: resolvedArchive, isHls: false };
+    }
+    return {
+      ok: false,
+      src: '',
+      isHls: false,
+      error: 'No playable audio or MP4 file found in Archive.org item metadata.',
+    };
+  }
+
+  // 3. Direct .mp3 / .m4a / .wav / .mp4 / .m3u8 URL (Google Drive always routed through /api/okru-proxy for redirect/CORP safety)
+  const normalized = normalizeUniversalAssetUrl(trimmed);
+  const finalSrc = /drive\.google\.com|googleusercontent\.com/i.test(normalized)
+    ? buildProxiedMediaUrl(normalized)
+    : normalized;
+  return {
+    ok: Boolean(finalSrc),
+    src: finalSrc,
+    isHls: /\.m3u8(\?|$)/i.test(normalized),
+  };
+}
+
+export function sanitizeExternalAudioUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl) return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || isDeadExternalAudioUrl(trimmed)) {
+    return undefined;
+  }
+  if (isExtractorAudioUrl(trimmed)) {
+    return trimmed;
+  }
+  const normalized = normalizeUniversalAssetUrl(trimmed);
+  if (!normalized || isDeadExternalAudioUrl(normalized)) {
+    return undefined;
+  }
+  return normalized;
+}
+
+export function resolveUniversalVideoSource(rawUrl: string, mirrorIndex = 0): UniversalResolvedVideo {
+  let trimmed = (rawUrl || '').trim();
+  if (trimmed.includes('huggingface.co') && /\/blob\//i.test(trimmed)) {
+    trimmed = trimmed.replace(/\/blob\//i, '/resolve/');
+  }
+
+  // Convert GitHub /blob/ to raw.githubusercontent.com
+  const ghBlobMatch = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+  if (ghBlobMatch) {
+    trimmed = `https://raw.githubusercontent.com/${ghBlobMatch[1]}/${ghBlobMatch[2]}/${ghBlobMatch[3]}`;
+  }
+
+  // Archive.org -> ALWAYS resolve to native HTML5 <video> stream (NEVER archive.org/embed/ iframe)
+  const archiveMatch = trimmed.match(
+    /^https?:\/\/(?:[\w-]+\.)?archive\.org\/(?:details|embed|download|stream)\/([^/?#]+)(\/[^?#]+)?/i
+  );
+  if (archiveMatch) {
+    const id = archiveMatch[1];
+    const filePart = archiveMatch[2] || '';
+    const hasDirectVideoFile =
+      Boolean(filePart && filePart !== '/') &&
+      /\.(mp4|m4v|m3u8|webm|ogg|mkv|mov)$/i.test(filePart.split(/[?#]/)[0]);
+    if (hasDirectVideoFile) {
+      const directDownloadUrl = `https://archive.org/download/${id}${filePart}`;
+      return { type: 'video', src: directDownloadUrl, mirrors: [] };
+    }
+    return {
+      type: 'video',
+      src: '',
+      mirrors: [],
+      asyncProvider: { provider: 'archive', id, rawUrl: trimmed },
+    };
+  }
+
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return { type: 'iframe', src: 'about:blank', mirrors: [] };
+  }
+
+  // 1. CLOUD HOST EMBED RULES ALWAYS RUN FIRST (before extension checks, e.g. streamtape slugs ending in .mp4)
+
+  // Streamwish (streamwish.*, wishfast.*, awish.*, flaswish.*, embedwish.*)
+  const streamwishMatch = trimmed.match(
+    /(?:streamwish\.\w+|wishfast\.\w+|awish\.\w+|flaswish\.\w+|embedwish\.\w+)\/(?:f|e|d)?\/?([a-zA-Z0-9_-]+)/i
+  );
+  if (streamwishMatch) {
+    const id = streamwishMatch[1];
+    const mirrors: UniversalMirrorOption[] = [
+      { label: '🇮🇳 Server 1 (Streamwish)', url: `https://streamwish.to/e/${id}` },
+      { label: '⚡ Server 2 (Wishfast)', url: `https://wishfast.top/e/${id}` },
+      { label: '🛡️ Server 3 (Awish)', url: `https://awish.pro/e/${id}` },
+    ];
+    return { type: 'iframe', src: mirrors[mirrorIndex]?.url || mirrors[0].url, mirrors };
+  }
+
+  // Vidhide (vidhide.*, dhtpre.*, peytonepre.*, callistanise.*)
+  const vidhideMatch = trimmed.match(
+    /(?:vidhide\w*\.\w+|dhtpre\.com|peytonepre\.com|callistanise\.com)\/(?:v|e|f|d)?\/?([a-zA-Z0-9_-]+)/i
+  );
+  if (vidhideMatch) {
+    const id = vidhideMatch[1];
+    const mirrors: UniversalMirrorOption[] = [
+      { label: '🇮🇳 Server 1 (Vidhide)', url: `https://vidhidevip.com/v/${id}` },
+      { label: '⚡ Server 2 (Fast Cloud)', url: `https://dhtpre.com/v/${id}` },
+      { label: '🛡️ Server 3 (Mirror)', url: `https://peytonepre.com/v/${id}` },
+    ];
+    return { type: 'iframe', src: mirrors[mirrorIndex]?.url || mirrors[0].url, mirrors };
+  }
+
+  // Streamtape (streamtape.*, strtape.cloud, strcloud.in, shavetape.cash)
+  const streamtapeMatch = trimmed.match(
+    /(?:streamtape\.\w+|strtape\.cloud|strcloud\.in|shavetape\.cash)\/(?:v|e)\/([a-zA-Z0-9_-]+)/i
+  );
+  if (streamtapeMatch) {
+    const id = streamtapeMatch[1];
+    const mirrors: UniversalMirrorOption[] = [
+      { label: '🇮🇳 Server 1 (India No-VPN)', url: `https://strcloud.in/e/${id}/` },
+      { label: '⚡ Server 2 (Fast Cloud)', url: `https://strtape.cloud/e/${id}/` },
+      { label: '🛡️ Server 3 (Mirror)', url: `https://shavetape.cash/e/${id}/` },
+      { label: '🌐 Server 4 (Global)', url: `https://streamtape.com/e/${id}/` },
+    ];
+    return { type: 'iframe', src: mirrors[mirrorIndex]?.url || mirrors[0].url, mirrors };
+  }
+
+  // Doodstream (dood.*, ds2play.com, d000d.com)
+  const doodMatch = trimmed.match(/(?:dood\w*\.\w+|ds2play\.com|d000d\.com)\/(?:d|e)\/([a-zA-Z0-9_-]+)/i);
+  if (doodMatch) {
+    const id = doodMatch[1];
+    const mirrors: UniversalMirrorOption[] = [
+      { label: '🇮🇳 Server 1 (India No-VPN)', url: `https://d000d.com/e/${id}` },
+      { label: '⚡ Server 2 (Fast Cloud)', url: `https://ds2play.com/e/${id}` },
+      { label: '🛡️ Server 3 (Mirror)', url: `https://dood.wf/e/${id}` },
+    ];
+    return { type: 'iframe', src: mirrors[mirrorIndex]?.url || mirrors[0].url, mirrors };
+  }
+
+  // Filemoon (filemoon.sx, filemoon.in, filemoon.to, etc.)
+  const filemoonMatch = trimmed.match(/(?:filemoon\.\w+)\/(?:d|e)\/([a-zA-Z0-9_-]+)/i);
+  if (filemoonMatch) {
+    const id = filemoonMatch[1];
+    const mirrors: UniversalMirrorOption[] = [
+      { label: '🇮🇳 Server 1 (India No-VPN)', url: `https://filemoon.in/e/${id}` },
+      { label: '⚡ Server 2 (Fast Cloud)', url: `https://filemoon.sx/e/${id}` },
+      { label: '🛡️ Server 3 (Mirror)', url: `https://filemoon.to/e/${id}` },
+    ];
+    return { type: 'iframe', src: mirrors[mirrorIndex]?.url || mirrors[0].url, mirrors };
+  }
+
+  // Voe (voe.sx)
+  const voeMatch = trimmed.match(/voe\.sx\/(?:e\/)?([a-zA-Z0-9_-]+)/i);
+  if (voeMatch) {
+    const src = `https://voe.sx/e/${voeMatch[1]}`;
+    return { type: 'iframe', src, mirrors: [{ label: '🇮🇳 Main HD Server', url: src }] };
+  }
+
+  // Mixdrop (mixdrop.co, mixdrop.to, mixdrop.ag)
+  const mixdropMatch = trimmed.match(/mixdrop\.\w+\/(?:f|e)\/([a-zA-Z0-9_-]+)/i);
+  if (mixdropMatch) {
+    const src = `https://mixdrop.ag/e/${mixdropMatch[1]}`;
+    return { type: 'iframe', src, mirrors: [{ label: '🇮🇳 Main HD Server', url: src }] };
+  }
+
+  // Abyss / Hydrax (abyss.to, abysscdn.com)
+  if (/(?:abyss\.to|abysscdn\.com)\//i.test(trimmed)) {
+    return { type: 'iframe', src: trimmed, mirrors: [{ label: '🇮🇳 Main HD Server', url: trimmed }] };
+  }
+
+  // Google Drive share link -> /preview
+  const gdriveMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (gdriveMatch) {
+    const id = gdriveMatch[1];
+    const mirrors: UniversalMirrorOption[] = [
+      { label: '☁️ Google Drive HD', url: `https://drive.google.com/file/d/${id}/preview` },
+    ];
+    return { type: 'iframe', src: mirrors[0].url, mirrors };
+  }
+
+  // OneDrive / 1drv.ms
+  if (/onedrive\.live\.com/i.test(trimmed)) {
+    const embedUrl = trimmed.includes('/embed')
+      ? trimmed
+      : trimmed.replace(/\/view\.aspx/i, '/embed').replace(/\bdownload=1\b/i, 'embed=1');
+    return {
+      type: 'iframe',
+      src: embedUrl,
+      mirrors: [{ label: '☁️ OneDrive HD', url: embedUrl }],
+    };
+  }
+  if (/1drv\.ms\//i.test(trimmed)) {
+    return {
+      type: 'iframe',
+      src: trimmed,
+      mirrors: [{ label: '☁️ OneDrive Link', url: trimmed }],
+    };
+  }
+
+  // OK.ru link -> Native HTML5 Video Extractor via /api/okru-stream + /api/okru-proxy
+  const okMatch = trimmed.match(/(?:ok\.ru|odnoklassniki\.ru)\/(?:video|videoembed|live)\/(\d+)/i);
+  if (okMatch) {
+    return {
+      type: 'video',
+      src: '',
+      mirrors: [],
+      asyncProvider: { provider: 'okru', id: okMatch[1], rawUrl: trimmed },
+    };
+  }
+
+  // VK Video link -> Native HTML5 Video Extractor via /api/okru-stream + /api/okru-proxy
+  const vkMatch = trimmed.match(/(?:vk\.com|vkvideo\.ru)\/video(-?\d+_\d+)/i);
+  if (vkMatch) {
+    return {
+      type: 'video',
+      src: '',
+      mirrors: [],
+      asyncProvider: { provider: 'vk', id: vkMatch[1], rawUrl: trimmed },
+    };
+  }
+
+  // Mega.nz link -> /embed/
+  const megaMatch = trimmed.match(/mega\.nz\/file\/([^#]+)#(.+)/i);
+  if (megaMatch) {
+    const src = `https://mega.nz/embed/${megaMatch[1]}#${megaMatch[2]}`;
+    return { type: 'iframe', src, mirrors: [{ label: '🇮🇳 Main HD Server', url: src }] };
+  }
+
+  // YouTube link -> privacy-enhanced youtube-nocookie.com/embed/
+  const ytMatch = trimmed.match(
+    /(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]+)/i
+  );
+  if (ytMatch) {
+    const src = `https://www.youtube-nocookie.com/embed/${ytMatch[1]}?autoplay=1&rel=0`;
+    return { type: 'iframe', src, mirrors: [{ label: '🇮🇳 Main HD Server', url: src }] };
+  }
+
+  // Dailymotion link -> /embed/video/
+  const dmMatch = trimmed.match(/dailymotion\.com\/video\/([a-zA-Z0-9]+)/i);
+  if (dmMatch) {
+    const src = `https://www.dailymotion.com/embed/video/${dmMatch[1]}?autoplay=1`;
+    return { type: 'iframe', src, mirrors: [{ label: '🇮🇳 Main HD Server', url: src }] };
+  }
+
+  // 2. Direct media streams (Archive.org, Telegram File-to-Stream Workers, GitHub Raw, jsDelivr, Cloudflare R2, Backblaze B2, MP4/M3U8/MKV/WEBM/MP3)
+  const lowerUrl = trimmed.toLowerCase();
+  const pathWithoutQuery = trimmed.split(/[?#]/)[0].toLowerCase();
+  if (
+    /\.(mp4|m3u8|webm|ogg|mkv|mov|mp3|m4a|wav|aac)$/i.test(pathWithoutQuery) ||
+    (lowerUrl.includes('huggingface.co') && lowerUrl.includes('/resolve/')) ||
+    (lowerUrl.includes('archive.org') && lowerUrl.includes('/download/')) ||
+    lowerUrl.includes('raw.githubusercontent.com') ||
+    lowerUrl.includes('cdn.jsdelivr.net') ||
+    lowerUrl.includes('r2.dev') ||
+    lowerUrl.includes('workers.dev') ||
+    lowerUrl.includes('backblazeb2.com') ||
+    lowerUrl.includes('b2cdn.com') ||
+    /\/(?:direct|stream|dl|watch)\//i.test(lowerUrl)
+  ) {
+    return { type: 'video', src: trimmed, mirrors: [] };
+  }
+
+  // 3. Fallback custom embed iframe
+  return { type: 'iframe', src: trimmed, mirrors: [{ label: '🇮🇳 Main HD Server', url: trimmed }] };
+}
+
+export const ADMIN_SUBTITLES_STORAGE_KEY = 'asiaflix_admin_subtitles';
+
+export interface AdminSubtitleEntry {
+  code: string;
+  label: string;
+  langTag: string;
+  url: string;
+  epNum: number | 'all';
+}
+
+export function normalizeSubtitleUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  return normalizeUniversalAssetUrl(trimmed);
+}
+
+export function getAdminSubtitleOverrides(): Record<string, AdminSubtitleEntry[]> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(ADMIN_SUBTITLES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveAdminSubtitleOverrides(map: Record<string, AdminSubtitleEntry[]>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(ADMIN_SUBTITLES_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function parseTimestampToken(token: string): number | null {
+  const clean = token.trim().replace(',', '.');
+  const parts = clean.split(':');
+  if (parts.length === 3) {
+    const h = parseFloat(parts[0]);
+    const m = parseFloat(parts[1]);
+    const s = parseFloat(parts[2]);
+    if (!Number.isNaN(h) && !Number.isNaN(m) && !Number.isNaN(s)) {
+      return h * 3600 + m * 60 + s;
+    }
+  } else if (parts.length === 2) {
+    const m = parseFloat(parts[0]);
+    const s = parseFloat(parts[1]);
+    if (!Number.isNaN(m) && !Number.isNaN(s)) {
+      return m * 60 + s;
+    }
+  }
+  return null;
+}
+
+export function parseSrtOrVttContent(rawText: string): SubtitleCue[] {
+  if (!rawText) return [];
+  const normalized = rawText
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    // Strip markdown code-fence wrappers common in .md.srt files
+    .replace(/^[ \t]*```[a-zA-Z0-9_-]*[ \t]*$/gm, '')
+    .replace(/^[ \t]*~~~[a-zA-Z0-9_-]*[ \t]*$/gm, '')
+    // Strip leading markdown blockquotes if any
+    .replace(/^[ \t]*>[ \t]?/gm, '')
+    .trim();
+
+  const blocks = normalized.split(/\n{2,}/);
+  const cues: SubtitleCue[] = [];
+
+  for (const block of blocks) {
+    const lines = block
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) continue;
+    if (/^WEBVTT/i.test(lines[0]) || /^NOTE\b/i.test(lines[0]) || /^STYLE\b/i.test(lines[0])) {
+      continue;
+    }
+
+    const timeLineIdx = lines.findIndex((l) => l.includes('-->'));
+    if (timeLineIdx < 0) continue;
+
+    const timeMatch = lines[timeLineIdx].match(
+      /(\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\s*-->\s*(\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)/
+    );
+    if (!timeMatch) continue;
+
+    const start = parseTimestampToken(timeMatch[1]);
+    const end = parseTimestampToken(timeMatch[2]);
+    if (start === null || end === null) continue;
+
+    const textLines = lines
+      .slice(timeLineIdx + 1)
+      .join('\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/\{\\[^}]*\}/g, '')
+      .replace(/<\/?[^>]+(>|$)/g, '')
+      .replace(/`+/g, '')
+      .trim();
+
+    if (textLines) {
+      cues.push({ id: cues.length + 1, start, end, text: textLines });
+    }
+  }
+
+  return cues
+    .sort((a, b) => a.start - b.start)
+    .map((cue, idx) => ({ ...cue, id: idx + 1 }));
+}
+
+export interface SubtitleLanguageDefinition {
+  code: string;
+  shortPrefix: string;
+  label: string;
+  langTag: string;
+  gtxCode: string;
+  aliases: string[];
+}
+
+export const SUBTITLE_LANGUAGE_CATALOG: SubtitleLanguageDefinition[] = [
+  { code: 'hi', shortPrefix: 'Hin', label: '🇮🇳 Hindi (Pure Translated)', langTag: 'hi-IN', gtxCode: 'hi', aliases: ['hin', 'hi', 'hindi', 'sub', 'srt', 'cc'] },
+  { code: 'hinglish', shortPrefix: 'Hng', label: '🇮🇳 Hinglish (Hindi + Natural English Mix)', langTag: 'hi-IN', gtxCode: 'hinglish', aliases: ['hinglish', 'hng'] },
+  { code: 'en', shortPrefix: 'Eng', label: '🇬🇧 English', langTag: 'en-US', gtxCode: 'en', aliases: ['eng', 'en', 'english'] },
+  { code: 'ko', shortPrefix: 'Kor', label: '🇰🇷 Korean', langTag: 'ko-KR', gtxCode: 'ko', aliases: ['kor', 'ko', 'korean'] },
+  { code: 'ur', shortPrefix: 'Urd', label: '🇵🇰 Urdu (اردو)', langTag: 'ur-PK', gtxCode: 'ur', aliases: ['urd', 'ur', 'urdu'] },
+  { code: 'bn', shortPrefix: 'Ben', label: '🇧🇩 Bengali (বাংলা)', langTag: 'bn-IN', gtxCode: 'bn', aliases: ['ben', 'bn', 'bengali', 'bangla'] },
+  { code: 'mai', shortPrefix: 'Mai', label: '🇮🇳 Maithili (मैथिली)', langTag: 'mai-IN', gtxCode: 'mai', aliases: ['mai', 'maithili'] },
+  { code: 'bho', shortPrefix: 'Bho', label: '🇮🇳 Bhojpuri (भोजपुरी)', langTag: 'bho-IN', gtxCode: 'bho', aliases: ['bho', 'bhojpuri'] },
+  { code: 'mr', shortPrefix: 'Mar', label: '🇮🇳 Marathi (मराठी)', langTag: 'mr-IN', gtxCode: 'mr', aliases: ['mar', 'mr', 'marathi'] },
+  { code: 'ta', shortPrefix: 'Tam', label: '🇮🇳 Tamil (தமிழ்)', langTag: 'ta-IN', gtxCode: 'ta', aliases: ['tam', 'ta', 'tamil'] },
+  { code: 'te', shortPrefix: 'Tel', label: '🇮🇳 Telugu (తెలుగు)', langTag: 'te-IN', gtxCode: 'te', aliases: ['tel', 'te', 'telugu'] },
+  { code: 'gu', shortPrefix: 'Guj', label: '🇮🇳 Gujarati (ગુજરાતી)', langTag: 'gu-IN', gtxCode: 'gu', aliases: ['guj', 'gu', 'gujarati'] },
+  { code: 'pa', shortPrefix: 'Pun', label: '🇮🇳 Punjabi (ਪੰਜਾਬੀ)', langTag: 'pa-IN', gtxCode: 'pa', aliases: ['pun', 'pa', 'pan', 'punjabi'] },
+  { code: 'ne', shortPrefix: 'Nep', label: '🇳🇵 Nepali (नेपाली)', langTag: 'ne-NP', gtxCode: 'ne', aliases: ['nep', 'ne', 'nepali'] },
+  { code: 'zh', shortPrefix: 'Chi', label: '🇨🇳 Chinese', langTag: 'zh-CN', gtxCode: 'zh-CN', aliases: ['chi', 'zh', 'chinese', 'mandarin'] },
+  { code: 'ja', shortPrefix: 'Jap', label: '🇯🇵 Japanese', langTag: 'ja-JP', gtxCode: 'ja', aliases: ['jap', 'ja', 'jpn', 'japanese'] },
+];
+
+const EXTRA_SUBTITLE_LANG_META: Record<string, { code: string; label: string; langTag: string; gtxCode: string }> = {
+  ind: { code: 'id', label: '🇮🇩 Indonesian', langTag: 'id-ID', gtxCode: 'id' },
+  id: { code: 'id', label: '🇮🇩 Indonesian', langTag: 'id-ID', gtxCode: 'id' },
+  indonesian: { code: 'id', label: '🇮🇩 Indonesian', langTag: 'id-ID', gtxCode: 'id' },
+  ara: { code: 'ar', label: '🇸🇦 Arabic', langTag: 'ar-SA', gtxCode: 'ar' },
+  ar: { code: 'ar', label: '🇸🇦 Arabic', langTag: 'ar-SA', gtxCode: 'ar' },
+  arabic: { code: 'ar', label: '🇸🇦 Arabic', langTag: 'ar-SA', gtxCode: 'ar' },
+  esp: { code: 'es', label: '🇪🇸 Spanish', langTag: 'es-ES', gtxCode: 'es' },
+  es: { code: 'es', label: '🇪🇸 Spanish', langTag: 'es-ES', gtxCode: 'es' },
+  spanish: { code: 'es', label: '🇪🇸 Spanish', langTag: 'es-ES', gtxCode: 'es' },
+  tha: { code: 'th', label: '🇹🇭 Thai', langTag: 'th-TH', gtxCode: 'th' },
+  th: { code: 'th', label: '🇹🇭 Thai', langTag: 'th-TH', gtxCode: 'th' },
+  thai: { code: 'th', label: '🇹🇭 Thai', langTag: 'th-TH', gtxCode: 'th' },
+  mal: { code: 'ml', label: '🇮🇳 Malayalam', langTag: 'ml-IN', gtxCode: 'ml' },
+  ml: { code: 'ml', label: '🇮🇳 Malayalam', langTag: 'ml-IN', gtxCode: 'ml' },
+  malayalam: { code: 'ml', label: '🇮🇳 Malayalam', langTag: 'ml-IN', gtxCode: 'ml' },
+  kan: { code: 'kn', label: '🇮🇳 Kannada', langTag: 'kn-IN', gtxCode: 'kn' },
+  kn: { code: 'kn', label: '🇮🇳 Kannada', langTag: 'kn-IN', gtxCode: 'kn' },
+  kannada: { code: 'kn', label: '🇮🇳 Kannada', langTag: 'kn-IN', gtxCode: 'kn' },
+  fre: { code: 'fr', label: '🇫🇷 French', langTag: 'fr-FR', gtxCode: 'fr' },
+  fr: { code: 'fr', label: '🇫🇷 French', langTag: 'fr-FR', gtxCode: 'fr' },
+  french: { code: 'fr', label: '🇫🇷 French', langTag: 'fr-FR', gtxCode: 'fr' },
+};
+
+export function resolveSubtitleLangMeta(rawToken: string): {
+  code: string;
+  shortPrefix: string;
+  label: string;
+  langTag: string;
+  gtxCode: string;
+} {
+  const clean = (rawToken || '').trim().toLowerCase();
+  for (const entry of SUBTITLE_LANGUAGE_CATALOG) {
+    if (entry.code === clean || entry.aliases.includes(clean)) {
+      return {
+        code: entry.code,
+        shortPrefix: entry.shortPrefix,
+        label: entry.label,
+        langTag: entry.langTag,
+        gtxCode: entry.gtxCode,
+      };
+    }
+  }
+  if (EXTRA_SUBTITLE_LANG_META[clean]) {
+    const extra = EXTRA_SUBTITLE_LANG_META[clean];
+    return {
+      ...extra,
+      shortPrefix: clean.charAt(0).toUpperCase() + clean.slice(1, 3),
+    };
+  }
+  const safeCode = clean.replace(/[^a-z0-9]/g, '') || 'hi';
+  const titleLabel = safeCode.charAt(0).toUpperCase() + safeCode.slice(1);
+  return {
+    code: safeCode,
+    shortPrefix: titleLabel.slice(0, 3),
+    label: `🌐 ${titleLabel}`,
+    langTag: safeCode.length === 2 ? `${safeCode}-${safeCode.toUpperCase()}` : `${safeCode}-IN`,
+    gtxCode: safeCode,
+  };
+}
+
+export interface ParsedSheetSubtitleEntry {
+  code: string;
+  label: string;
+  langTag: string;
+  epNum: number;
+  url: string;
+}
+
+export function parseSheetSubtitleCell(
+  sourceText: string,
+  options: { isDedicatedSubtitleCol?: boolean } = {}
+): ParsedSheetSubtitleEntry[] {
+  if (!sourceText || !sourceText.trim()) return [];
+
+  // Exclude AFM{N} Music Video lyric/subtitle directives from episode subtitle maps
+  const cleanedSource = sourceText
+    .replace(/\bafm\s*[-_#]?\s*\d+\s*(?:\([^)]*\))?\s*[:=\-|]+\s*https?:\/\/[^\s,\n|"'<>]+/gi, ' ')
+    .replace(/^\s*afm\s*[-_#]?\s*\d+\b[^\n]*$/gim, ' ');
+  if (!cleanedSource.trim()) return [];
+
+  const isDedicated = Boolean(options.isDedicatedSubtitleCol);
+  const results: ParsedSheetSubtitleEntry[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushEntry = (rawLang: string, epNum: number, rawUrl: string) => {
+    const cleanUrl = normalizeUniversalAssetUrl(rawUrl);
+    if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl) || Number.isNaN(epNum)) return;
+    const meta = resolveSubtitleLangMeta(rawLang);
+    const dedupeKey = `${meta.code}:${epNum}:${cleanUrl}`;
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
+    results.push({
+      code: meta.code,
+      label: meta.label,
+      langTag: meta.langTag,
+      epNum,
+      url: cleanUrl,
+    });
+  };
+
+  // Reserved non-subtitle tokens so Audio/Telegram prefixes aren't misread when scanning fallback columns
+  const nonSubTokens = new Set([
+    'ep',
+    'episode',
+    'es',
+    'stream',
+    'hd',
+    'fd',
+    'os',
+    'od',
+    'afm',
+    'http',
+    'https',
+    't1',
+    't2',
+    't3',
+    ...(isDedicated ? [] : ['hindi', 'fan', 'orig', 'original']),
+  ]);
+
+  // 1. Verbose Sub Ep prefixes ("Sub Ep 1 = ...", "Subtitle 2 = ...", "SRT Ep 3: ...")
+  const subEpRegex =
+    /\b(?:sub|subtitle|subtitles|srt)\s*[-_#\s]*(?:ep(?:isode)?)?\s*[-_#]?\s*(\d+)\s*(?:[:=\-|]+\s*|\s+)(https?:\/\/[^\s,\n|"'<>]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = subEpRegex.exec(cleanedSource)) !== null) {
+    pushEntry('hi', parseInt(m[1], 10), m[2]);
+  }
+
+  // 2. Language + optional "Ep" + Episode Number ("Hin1 = ...", "English 2 = ...", "Maithili Ep 1: ...")
+  const langNumRegex =
+    /\b([a-zA-Z]{2,20})\s*(?:ep(?:isode)?\s*)?[-_#]?\s*(\d+)\s*(?:[:=\-|]+\s*|\s+)(https?:\/\/[^\s,\n|"'<>]+)/gi;
+  while ((m = langNumRegex.exec(cleanedSource)) !== null) {
+    const token = m[1].toLowerCase();
+    if (token === 'sub' || token === 'subtitle' || token === 'subtitles' || token === 'srt') {
+      pushEntry('hi', parseInt(m[2], 10), m[3]);
+      continue;
+    }
+    if ((token === 'ep' || token === 'episode' || token === 'e') && isDedicated) {
+      pushEntry('hi', parseInt(m[2], 10), m[3]);
+      continue;
+    }
+    if (nonSubTokens.has(token)) continue;
+    pushEntry(token, parseInt(m[2], 10), m[3]);
+  }
+
+  // 3. Unnumbered language tags ("Hin = https://...", "Maithili = https://...", "English: https://...")
+  const strippedNumbered = cleanedSource
+    .replace(
+      /\b(?:sub|subtitle|subtitles|srt)\s*[-_#\s]*(?:ep(?:isode)?)?\s*[-_#]?\s*\d+\s*(?:[:=\-|]+\s*|\s+)https?:\/\/[^\s,\n|"'<>]+/gi,
+      ' '
+    )
+    .replace(
+      /\b([a-zA-Z]{2,20})\s*(?:ep(?:isode)?\s*)?[-_#]?\s*\d+\s*(?:[:=\-|]+\s*|\s+)https?:\/\/[^\s,\n|"'<>]+/gi,
+      ' '
+    );
+
+  const unnumberedLangRegex = /\b([a-zA-Z]{2,20})\b\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+  while ((m = unnumberedLangRegex.exec(strippedNumbered)) !== null) {
+    const token = m[1].toLowerCase();
+    if (nonSubTokens.has(token)) continue;
+    pushEntry(token, 1, m[2]);
+  }
+
+  // 4. Bare URLs: in dedicated Subtitle column accept any bare http(s) URL (defaulting to Hindi Ep 1);
+  // in fallback columns only match explicit .srt/.vtt/.md.srt URLs. Never attach unnumbered URLs to epNum > 1.
+  const barePattern = isDedicated
+    ? /https?:\/\/[^\s,\n|"'<>]+/gi
+    : /https?:\/\/[^\s,\n|"'<>]+\.(?:md\.srt|srt|vtt)(?:[?#][^\s,\n|"'<>]*)?/gi;
+  const bareMatches = cleanedSource.match(barePattern) || [];
+  bareMatches.forEach((rawUrl) => {
+    const norm = normalizeUniversalAssetUrl(rawUrl);
+    if (!norm) return;
+    if (results.some((r) => r.url === norm)) return;
+    const epFromFile =
+      rawUrl.match(/S\d{1,2}E(\d{1,3})/i) ||
+      rawUrl.match(/(?:^|[/_.-])ep(?:isode)?[-_ ]?(\d{1,3})\b/i);
+    const epNum = epFromFile ? Math.max(1, parseInt(epFromFile[1], 10)) : 1;
+    pushEntry('hi', epNum, norm);
+  });
+
+  return results;
+}
+
+export function parseSheetAudioCell(rawAudioCell: string): {
+  hindiAudioMap: Map<number, string>;
+  fanDubAudioMap: Map<number, string>;
+  origAudioMap: Map<number, string>;
+  defaultAudioMap: Map<number, string>;
+} {
+  const hindiAudioMap = new Map<number, string>();
+  const fanDubAudioMap = new Map<number, string>();
+  const origAudioMap = new Map<number, string>();
+  const defaultAudioMap = new Map<number, string>();
+  if (!rawAudioCell || !rawAudioCell.trim()) {
+    return { hindiAudioMap, fanDubAudioMap, origAudioMap, defaultAudioMap };
+  }
+
+  // Normalize wrapped lines where URL appears on the line after = or :
+  const normalizedAudio = rawAudioCell
+    .replace(/([=:])\s*[\r\n]+\s*(https?:\/\/)/gi, '$1 $2')
+    // Exclude AFM{N} Music Video audio URLs so they stay dedicated to AsiaFlix Music
+    .replace(/\bafm\s*[-_#]?\s*\d+\s*(?:\([^)]*\))?\s*[:=\-|]+\s*https?:\/\/[^\s,\n|"'<>]+/gi, ' ');
+
+  // Strip subtitle tags & .srt/.vtt links before audio extraction (preserve Hin/FD/ED/HD/H/D/F/O/OD/OS/Ep/Es/A/Audio audio links)
+  const cellWithoutSubtitles = normalizedAudio
+    .replace(/\b(?:sub|subtitle|subtitles|srt)\s*[-_#\s]*ep(?:isode)?\s*[-_#]?\s*\d*\s*[:=\-|]*\s*https?:\/\/[^\s,\n|"'<>]+/gi, ' ')
+    .replace(/\b(?:[a-zA-Z0-9\s_-]{1,24})\s*[:=\-|]*\s*https?:\/\/[^\s,\n|"'<>]+\.(?:md\.srt|srt|vtt)(?:[?#][^\s,\n|"'<>]*)?/gi, ' ')
+    .replace(/\b(?:eng|en|english|kor|ko|korean|urd|urdu|ben|bengali|mai|maithili|bho|bhojpuri|tam|tamil|tel|telugu|mar|marathi|guj|gujarati|pan|punjabi|chi|chinese|jpn|japanese|tha|thai|ind|ara|spa|fre|ger|ita|por|rus|vie|tur)\s*[-_#]?\s*\d*\s*[:=\-|]*\s*https?:\/\/[^\s,\n|"'<>]+/gi, ' ')
+    .replace(/https?:\/\/[^\s,\n|"'<>]+\.(?:md\.srt|srt|vtt)(?:[?#][^\s,\n|"'<>]*)?/gi, ' ');
+
+  const normalizeAudioTarget = (u: string): string => {
+    const trimmed = u.trim().replace(/[,;]+$/, '');
+    if (!trimmed) return '';
+    if (isExtractorAudioUrl(trimmed)) return trimmed;
+    return normalizeUniversalAssetUrl(trimmed);
+  };
+
+  const hdPattern = /\b(?:hd|hindi\s*(?:ep(?:isode)?)?|hin(?:\s*ep(?:isode)?)?|h|d)\s*[-_#]?\s*(\d+)\s*[:=\-|]*\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+  const fdPattern = /\b(?:hfd|hindi\s*fan(?:\s*dub(?:bed)?)?(?:\s*ep(?:isode)?)?|fd|ed|fan\s*(?:dub(?:bed)?)?(?:\s*ep(?:isode)?)?|f)\s*[-_#]?\s*(\d+)\s*[:=\-|]*\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+  const osPattern = /\b(?:os|od|orig(?:inal)?(?:\s*ep(?:isode)?)?|o)\s*[-_#]?\s*(\d+)\s*[:=\-|]*\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+
+  let am: RegExpExecArray | null;
+  while ((am = hdPattern.exec(cellWithoutSubtitles)) !== null) {
+    const epNum = parseInt(am[1], 10);
+    const aUrl = normalizeAudioTarget(am[2]);
+    if (!Number.isNaN(epNum) && aUrl && !hindiAudioMap.has(epNum)) {
+      hindiAudioMap.set(epNum, aUrl);
+    }
+  }
+
+  while ((am = fdPattern.exec(cellWithoutSubtitles)) !== null) {
+    const epNum = parseInt(am[1], 10);
+    const aUrl = normalizeAudioTarget(am[2]);
+    if (!Number.isNaN(epNum) && aUrl && !fanDubAudioMap.has(epNum)) {
+      fanDubAudioMap.set(epNum, aUrl);
+    }
+  }
+
+  while ((am = osPattern.exec(cellWithoutSubtitles)) !== null) {
+    const epNum = parseInt(am[1], 10);
+    const aUrl = normalizeAudioTarget(am[2]);
+    if (!Number.isNaN(epNum) && aUrl && !origAudioMap.has(epNum)) {
+      origAudioMap.set(epNum, aUrl);
+    }
+  }
+
+  // Default / All Tracks fallback: Ep{N}, Es{N}, A{N}, Audio{N}
+  const withoutTrackAudio = cellWithoutSubtitles
+    .replace(hdPattern, ' ')
+    .replace(fdPattern, ' ')
+    .replace(osPattern, ' ');
+  const epAudioRegex = /\b(?:ep(?:isode)?|es|audio|a)\s*[-_#]?\s*(\d+)\s*[:=\-|]*\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+  while ((am = epAudioRegex.exec(withoutTrackAudio)) !== null) {
+    const epNum = parseInt(am[1], 10);
+    const aUrl = normalizeAudioTarget(am[2]);
+    if (!Number.isNaN(epNum) && aUrl && !defaultAudioMap.has(epNum)) {
+      defaultAudioMap.set(epNum, aUrl);
+    }
+  }
+
+  // Bare numbered episode audio fallback: `1 = https://.../ep1.mp3?download=true`
+  const bareLineAudioRegex = /^\s*(\d+)\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/gm;
+  while ((am = bareLineAudioRegex.exec(withoutTrackAudio)) !== null) {
+    const epNum = parseInt(am[1], 10);
+    const rawCandidate = am[2].trim().replace(/[,;]+$/, '');
+    if (!Number.isNaN(epNum) && isExternalAudioFileUrl(rawCandidate) && !defaultAudioMap.has(epNum)) {
+      const aUrl = normalizeAudioTarget(rawCandidate);
+      if (aUrl) defaultAudioMap.set(epNum, aUrl);
+    }
+  }
+
+  // S01E01 filename fallback
+  const allRawAudioUrls = withoutTrackAudio.match(/https?:\/\/[^\s,\n|"'<>]+/g) || [];
+  allRawAudioUrls.forEach((rawUrl) => {
+    const seMatch = rawUrl.match(/S\d{1,2}E(\d{1,3})/i);
+    if (seMatch) {
+      const epNum = parseInt(seMatch[1], 10);
+      const aUrl = normalizeAudioTarget(rawUrl);
+      if (!Number.isNaN(epNum) && aUrl && !defaultAudioMap.has(epNum)) {
+        defaultAudioMap.set(epNum, aUrl);
+      }
+    }
+  });
+
+  const hdUnnumbered = cellWithoutSubtitles.match(/\b(?:hd|hindi|hin)\b\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/i);
+  if (hdUnnumbered && !hindiAudioMap.has(1)) {
+    hindiAudioMap.set(1, normalizeAudioTarget(hdUnnumbered[1]));
+  }
+  const fdUnnumbered = cellWithoutSubtitles.match(/\b(?:hfd|fd|ed|fan(?:\s*dub)?)\b\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/i);
+  if (fdUnnumbered && !fanDubAudioMap.has(1)) {
+    fanDubAudioMap.set(1, normalizeAudioTarget(fdUnnumbered[1]));
+  }
+  const osUnnumbered = cellWithoutSubtitles.match(/\b(?:os|od|orig|original)\b\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/i);
+  if (osUnnumbered && !origAudioMap.has(1)) {
+    origAudioMap.set(1, normalizeAudioTarget(osUnnumbered[1]));
+  }
+
+  if (hindiAudioMap.size === 0 && fanDubAudioMap.size === 0 && origAudioMap.size === 0 && defaultAudioMap.size === 0) {
+    const singleRawAudio = cellWithoutSubtitles.match(/https?:\/\/[^\s,\n|"'<>]+/);
+    if (singleRawAudio) {
+      defaultAudioMap.set(1, normalizeAudioTarget(singleRawAudio[0]));
+    }
+  }
+
+  return { hindiAudioMap, fanDubAudioMap, origAudioMap, defaultAudioMap };
+}
+
+const translatedCueMemCache = new Map<string, SubtitleCue[]>();
+const TRANSLATED_SUBS_SESSION_KEY = 'asiaflix_translated_subs_v2';
+
+export async function fetchSubtitleTextWithFallback(rawUrl: string): Promise<string> {
+  const cleanUrl = normalizeSubtitleUrl(rawUrl);
+  if (!cleanUrl) throw new Error('Empty subtitle URL');
+  try {
+    const directResp = await fetch(cleanUrl);
+    if (directResp.ok) {
+      const txt = await directResp.text();
+      if (txt && txt.trim().length > 0) return txt;
+    }
+  } catch {
+    // Direct CORS fetch failed, fall back to proxy
+  }
+  if (/^https?:\/\//i.test(cleanUrl)) {
+    const proxyUrl = `/api/okru-proxy?url=${encodeURIComponent(cleanUrl)}`;
+    const proxyResp = await fetch(proxyUrl);
+    if (proxyResp.ok) {
+      return await proxyResp.text();
+    }
+  }
+  throw new Error('Subtitle fetch failed');
+}
+
+async function translateTextChunkGtx(text: string, targetLang: string): Promise<string> {
+  // 1. Try server-side proxy first (zero CORS issues)
+  if (typeof window !== 'undefined' && !window.location.hostname.includes('pages.dev')) {
+    try {
+      const proxyResp = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, targetLang }),
+      });
+      if (proxyResp.ok) {
+        const json = (await proxyResp.json()) as { ok?: boolean; translatedText?: string };
+        if (json?.ok && typeof json.translatedText === 'string' && json.translatedText.length > 0) {
+          return json.translatedText;
+        }
+      }
+    } catch {
+      // Fall through to direct Google GTX endpoint
+    }
+  }
+
+  // 2. Direct browser Google GTX endpoint
+  const endpoint = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+    targetLang
+  )}&dt=t&q=${encodeURIComponent(text)}`;
+  const resp = await fetch(endpoint);
+  if (!resp.ok) throw new Error(`GTX translate error ${resp.status}`);
+  const data = (await resp.json()) as unknown[];
+  const sentences = Array.isArray(data?.[0]) ? (data[0] as unknown[][]) : [];
+  return sentences.map((s) => (typeof s?.[0] === 'string' ? s[0] : '')).join('');
+}
+
+export function convertToNaturalHinglish(text: string): string {
+  if (!text) return '';
+  const replacements: Array<[RegExp, string]> = [
+    [/धन्यवाद|शुक्रिया/gi, 'Thank you'],
+    [/माफ़\s*करना|माफ\s*करना|क्षमा\s*करें|क्षमा\s*कीजिए|माफ़\s*कीजिए|माफ\s*कीजिए/gi, "I'm sorry"],
+    [/कृपया/gi, 'Please'],
+    [/स्वागत\s*है/gi, 'Welcome'],
+    [/बधाई\s*हो|मुबारक\s*हो/gi, 'Congratulations'],
+    [/चिंता\s*मत\s*करो|चिंता\s*न\s*करें|फिक्र\s*मत\s*करो|फ़िक्र\s*मत\s*करो/gi, "Don't worry"],
+    [/सच\s*में|वाकई/gi, 'Seriously'],
+    [/विश्वास|भरोसा/gi, 'Trust'],
+    [/वादा/gi, 'Promise'],
+    [/प्यार|मोहब्बत/gi, 'Love'],
+    [/दोस्त/gi, 'Friend'],
+    [/परिवार/gi, 'Family'],
+    [/समस्या|मुसीबत|परेशानी/gi, 'Problem'],
+    [/फैसला|फ़ैसला|निर्णय/gi, 'Decision'],
+    [/मौका|अवसर/gi, 'Chance'],
+    [/पागल/gi, 'Crazy'],
+  ];
+  let out = text;
+  for (const [pattern, replacement] of replacements) {
+    out = out.replace(pattern, replacement);
+  }
+  return out.replace(/\s{2,}/g, ' ').trim();
+}
+
+export async function translateSubtitleCues(
+  sourceCues: SubtitleCue[],
+  targetGtxCode: string,
+  cacheKey?: string
+): Promise<SubtitleCue[]> {
+  if (!sourceCues || sourceCues.length === 0) return [];
+  const rawTarget = (targetGtxCode || '').trim();
+  if (!rawTarget) return sourceCues;
+  const isHinglishMode = rawTarget.toLowerCase() === 'hinglish';
+  const cleanTarget = isHinglishMode ? 'hi' : rawTarget;
+
+  const fullCacheKey = cacheKey
+    ? `${cacheKey}::${rawTarget}`
+    : `${rawTarget}:${sourceCues.length}:${sourceCues[0]?.text.slice(0, 32)}`;
+
+  const memHit = translatedCueMemCache.get(fullCacheKey);
+  if (memHit && memHit.length === sourceCues.length) return memHit;
+
+  const sessHit = readSessionCacheEntry<SubtitleCue[]>(TRANSLATED_SUBS_SESSION_KEY, fullCacheKey);
+  if (sessHit && Array.isArray(sessHit) && sessHit.length === sourceCues.length) {
+    translatedCueMemCache.set(fullCacheKey, sessHit);
+    return sessHit;
+  }
+
+  const SEP_TOKEN = '\n@@AFP@@\n';
+  const resultCues: SubtitleCue[] = new Array(sourceCues.length);
+  const batches: Array<{ startIdx: number; items: SubtitleCue[] }> = [];
+
+  let i = 0;
+  while (i < sourceCues.length) {
+    const batch: SubtitleCue[] = [];
+    let charLen = 0;
+    const startIdx = i;
+    while (i < sourceCues.length && batch.length < 16) {
+      const piece = sourceCues[i].text.replace(/\n+/g, ' ').trim();
+      if (batch.length > 0 && charLen + piece.length > 1250) break;
+      batch.push(sourceCues[i]);
+      charLen += piece.length + 12;
+      i++;
+    }
+    batches.push({ startIdx, items: batch });
+  }
+
+  // Run up to 3 translation batches concurrently for snappy response
+  const CONCURRENCY = 3;
+  let anyBatchSucceeded = false;
+
+  for (let b = 0; b < batches.length; b += CONCURRENCY) {
+    const group = batches.slice(b, b + CONCURRENCY);
+    await Promise.all(
+      group.map(async ({ startIdx, items }) => {
+        const joined = items
+          .map((c) => c.text.replace(/\n+/g, ' ').replace(/@@AFP@@/g, ' '))
+          .join(SEP_TOKEN);
+        try {
+          const translatedJoined = await translateTextChunkGtx(joined, cleanTarget);
+          const splitParts = translatedJoined.split(/\s*@@\s*AFP\s*@@\s*/i);
+          if (splitParts.length === items.length) {
+            anyBatchSucceeded = true;
+            items.forEach((c, idx) => {
+              resultCues[startIdx + idx] = {
+                ...c,
+                text: (splitParts[idx] || c.text).trim(),
+              };
+            });
+            return;
+          }
+          // Fallback: line-by-line within small mismatched batch
+          const lineTranslated = await Promise.all(
+            items.map(async (c) => {
+              try {
+                const t = await translateTextChunkGtx(c.text.replace(/\n+/g, ' '), cleanTarget);
+                if (t && t.trim()) anyBatchSucceeded = true;
+                return t.trim() || c.text;
+              } catch {
+                return c.text;
+              }
+            })
+          );
+          items.forEach((c, idx) => {
+            resultCues[startIdx + idx] = { ...c, text: lineTranslated[idx] };
+          });
+        } catch {
+          items.forEach((c, idx) => {
+            resultCues[startIdx + idx] = c;
+          });
+        }
+      })
+    );
+  }
+
+  const finalCues = isHinglishMode
+    ? resultCues.map((c) => ({ ...c, text: convertToNaturalHinglish(c.text) }))
+    : resultCues;
+
+  if (anyBatchSucceeded || isHinglishMode) {
+    translatedCueMemCache.set(fullCacheKey, finalCues);
+    writeSessionCacheEntry(TRANSLATED_SUBS_SESSION_KEY, fullCacheKey, finalCues, 60 * 60 * 1000);
+  }
+  return finalCues;
+}
+
+export interface ParsedSheetClipEntry {
+  index: number;
+  label: string;
+  url: string;
+}
+
+export function parseSheetClipsCell(rawClipsCell: string): ParsedSheetClipEntry[] {
+  if (!rawClipsCell || !rawClipsCell.trim()) return [];
+  // Strictly strip AFM{N} Music Video lines/entries so they NEVER appear in regular Clips/Reels
+  const withoutAfm = rawClipsCell
+    .replace(/([=:])\s*[\r\n]+\s*(https?:\/\/)/gi, '$1 $2')
+    .replace(/\bafm\s*[-_#]?\s*\d+\s*(?:\([^)]*\))?\s*[:=\-|]*\s*https?:\/\/[^\s,\n|"'<>]+/gi, ' ')
+    .replace(/^\s*afm\s*[-_#]?\s*\d+\b[^\n]*$/gim, ' ');
+  if (!withoutAfm.trim()) return [];
+
+  const normalized = withoutAfm;
+  const results: ParsedSheetClipEntry[] = [];
+  const seenUrls = new Set<string>();
+
+  const pushClip = (index: number, label: string, rawUrl: string) => {
+    const cleanUrl = normalizeUniversalAssetUrl(rawUrl);
+    if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl) || seenUrls.has(cleanUrl)) return;
+    seenUrls.add(cleanUrl);
+    results.push({ index, label, url: cleanUrl });
+  };
+
+  // Match Cs1 = ..., Clip 1 = ..., C1 = ...
+  const taggedRegex = /\b(?:cs|clip\s*s?|c)\s*[-_#]?\s*(\d+)\s*[:=\-|]*\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = taggedRegex.exec(normalized)) !== null) {
+    const num = parseInt(m[1], 10);
+    pushClip(num, `VIP Clip #${num}`, m[2]);
+  }
+
+  // Also capture any bare direct video/extractor URLs in the Clips column
+  const bareUrls = normalized.match(/https?:\/\/[^\s,\n|"'<>]+/gi) || [];
+  let autoIdx = results.length + 1;
+  bareUrls.forEach((raw) => {
+    const norm = normalizeUniversalAssetUrl(raw);
+    if (!norm || seenUrls.has(norm)) return;
+    if (/\.(mp4|m4v|webm|mov|m3u8)(\?|$)/i.test(norm) || /(?:ok\.ru|odnoklassniki\.ru|vk\.com|vkvideo\.ru|archive\.org|catbox\.moe|huggingface\.co|hf\.co)/i.test(norm)) {
+      pushClip(autoIdx, `VIP Clip #${autoIdx}`, raw);
+      autoIdx++;
+    }
+  });
+
+  return results.sort((a, b) => a.index - b.index);
+}
+
+export function parseSheetMusicVideosCell(
+  rawClipsCell: string,
+  rawAudioCell: string,
+  rawThumbnailCell: string,
+  rawSubtitleCell: string,
+  dramaMeta: {
+    dramaId: string;
+    dramaTitle: string;
+    cast?: string[];
+    director?: string;
+    category?: string;
+    subCategory?: string;
+    releaseYear?: number;
+    fallbackThumbnail?: string;
+  }
+): MusicVideoItem[] {
+  if (!rawClipsCell || !rawClipsCell.trim()) return [];
+  const normClips = rawClipsCell.replace(/([=:])\s*[\r\n]+\s*(https?:\/\/)/gi, '$1 $2');
+
+  const afmVideoRegex =
+    /\bafm\s*[-_#]?\s*(\d+)\s*(?:\(([^)]+)\))?\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+  const videoMatches: Array<{ index: number; songTitle: string; streamUrl: string }> = [];
+  let vm: RegExpExecArray | null;
+  while ((vm = afmVideoRegex.exec(normClips)) !== null) {
+    const index = parseInt(vm[1], 10);
+    if (Number.isNaN(index)) continue;
+    const rawTitle = (vm[2] || '').trim();
+    const cleanUrl = normalizeUniversalAssetUrl(vm[3]);
+    if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) continue;
+    videoMatches.push({
+      index,
+      songTitle: rawTitle || `${dramaMeta.dramaTitle} — OST #${index}`,
+      streamUrl: cleanUrl,
+    });
+  }
+
+  if (videoMatches.length === 0) return [];
+
+  const afmAudioMap = new Map<number, string>();
+  if (rawAudioCell && rawAudioCell.trim()) {
+    const normAud = rawAudioCell.replace(/([=:])\s*[\r\n]+\s*(https?:\/\/)/gi, '$1 $2');
+    const afmAudioRe = /\bafm\s*[-_#]?\s*(\d+)\s*(?:\([^)]*\))?\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+    let am: RegExpExecArray | null;
+    while ((am = afmAudioRe.exec(normAud)) !== null) {
+      const idx = parseInt(am[1], 10);
+      const u = isExtractorAudioUrl(am[2]) ? am[2].trim() : normalizeUniversalAssetUrl(am[2]);
+      if (!Number.isNaN(idx) && u && !afmAudioMap.has(idx)) afmAudioMap.set(idx, u);
+    }
+  }
+
+  const afmThumbMap = new Map<number, string>();
+  if (rawThumbnailCell && rawThumbnailCell.trim()) {
+    const normTh = rawThumbnailCell.replace(/([=:])\s*[\r\n]+\s*(https?:\/\/)/gi, '$1 $2');
+    const afmThumbRe = /\bafm\s*[-_#]?\s*(\d+)\s*(?:\([^)]*\))?\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+    let tm: RegExpExecArray | null;
+    while ((tm = afmThumbRe.exec(normTh)) !== null) {
+      const idx = parseInt(tm[1], 10);
+      const u = normalizeUniversalAssetUrl(tm[2]);
+      if (!Number.isNaN(idx) && u && !afmThumbMap.has(idx)) afmThumbMap.set(idx, u);
+    }
+  }
+
+  const afmSubUrlMap = new Map<number, string>();
+  const afmSubTextMap = new Map<number, string>();
+  if (rawSubtitleCell && rawSubtitleCell.trim()) {
+    const normSub = rawSubtitleCell.replace(/([=:])\s*[\r\n]+\s*(https?:\/\/)/gi, '$1 $2');
+    const afmSubUrlRe = /\bafm\s*[-_#]?\s*(\d+)\s*(?:\([^)]*\))?\s*[:=\-|]+\s*(https?:\/\/[^\s,\n|"'<>]+)/gi;
+    let sm: RegExpExecArray | null;
+    while ((sm = afmSubUrlRe.exec(normSub)) !== null) {
+      const idx = parseInt(sm[1], 10);
+      const u = normalizeUniversalAssetUrl(sm[2]);
+      if (!Number.isNaN(idx) && u && !afmSubUrlMap.has(idx)) afmSubUrlMap.set(idx, u);
+    }
+    // Also capture inline multi-line lyrics tagged with `AFM1 = ...` (without URL)
+    const afmInlineRe = /(?:^|\n)\s*afm\s*[-_#]?\s*(\d+)\s*(?:\([^)]*\))?\s*[:=\-|]+\s*([\s\S]+?)(?=(?:\n\s*(?:afm\s*[-_#]?\s*\d+|hin|eng|sub|ep)\b|$))/gi;
+    let im: RegExpExecArray | null;
+    while ((im = afmInlineRe.exec(rawSubtitleCell)) !== null) {
+      const idx = parseInt(im[1], 10);
+      const body = (im[2] || '').trim();
+      if (!Number.isNaN(idx) && body && !/^https?:\/\//i.test(body) && !afmSubTextMap.has(idx)) {
+        afmSubTextMap.set(idx, body);
+      }
+    }
+  }
+
+  const deduped = new Map<number, MusicVideoItem>();
+  videoMatches.forEach((entry) => {
+    if (deduped.has(entry.index)) return;
+    deduped.set(entry.index, {
+      id: `afm-${dramaMeta.dramaId}-${entry.index}`,
+      index: entry.index,
+      dramaId: dramaMeta.dramaId,
+      dramaTitle: dramaMeta.dramaTitle,
+      songTitle: entry.songTitle,
+      streamUrl: entry.streamUrl,
+      audioUrl: afmAudioMap.get(entry.index),
+      thumbnailUrl: afmThumbMap.get(entry.index) || dramaMeta.fallbackThumbnail,
+      subtitleUrl: afmSubUrlMap.get(entry.index),
+      subtitleText: afmSubTextMap.get(entry.index),
+      cast: dramaMeta.cast,
+      director: dramaMeta.director,
+      category: dramaMeta.category,
+      subCategory: dramaMeta.subCategory,
+      releaseYear: dramaMeta.releaseYear,
+    });
+  });
+
+  return Array.from(deduped.values()).sort((a, b) => a.index - b.index);
+}
+
+// ============================================================
+// 1. SMART OFFLINE DOWNLOAD VAULT (AsiaFlixOfflineVideoVault IDB + CacheStorage)
+// ============================================================
+export const ASIAFLIX_OFFLINE_CACHE = 'asiaflix_offline_vault';
+export const OFFLINE_VAULT_DB_NAME = 'AsiaFlixOfflineVideoVault';
+export const OFFLINE_VAULT_META_KEY = 'asiaflix_offline_vault_meta_v1';
+export const OFFLINE_VAULT_UPDATED_EVENT = 'asiaflix-offline-vault-updated';
+export const OFFLINE_ACTIVE_PROGRESS_EVENT = 'asiaflix-offline-progress-updated';
+
+export interface OfflineDownloadProgressState {
+  key: string;
+  dramaId: string;
+  dramaTitle: string;
+  poster: string;
+  epNum: number;
+  track: string;
+  quality: string;
+  pct: number;
+  loadedBytes: number;
+  totalBytes: number;
+  speedBps: number;
+  status: 'downloading' | 'paused' | 'completed' | 'cancelled' | 'error';
+}
+
+export interface OfflineVaultItem {
+  key: string; // `${dramaId}::ep${epNum}::${track}`
+  dramaId: string;
+  dramaTitle: string;
+  poster: string;
+  epNum: number;
+  track: string;
+  quality: string;
+  cachedVideoUrl: string;
+  cachedAudioUrl?: string;
+  cachedSubUrl?: string;
+  sizeBytes: number;
+  downloadedAt: number;
+}
+
+const activeOfflineTransfers = new Map<
+  string,
+  { state: OfflineDownloadProgressState; controller: AbortController }
+>();
+
+function broadcastActiveOfflineTransfers(): void {
+  if (typeof window === 'undefined') return;
+  const list = Array.from(activeOfflineTransfers.values()).map((v) => v.state);
+  window.dispatchEvent(new CustomEvent(OFFLINE_ACTIVE_PROGRESS_EVENT, { detail: list }));
+}
+
+export function getActiveOfflineTransfers(): OfflineDownloadProgressState[] {
+  return Array.from(activeOfflineTransfers.values()).map((v) => v.state);
+}
+
+export function cancelOfflineTransfer(key: string): void {
+  const entry = activeOfflineTransfers.get(key);
+  if (entry) {
+    entry.state = { ...entry.state, status: 'cancelled' };
+    try {
+      entry.controller.abort();
+    } catch {}
+    activeOfflineTransfers.delete(key);
+    broadcastActiveOfflineTransfers();
+  }
+}
+
+function readOfflineMetaSync(): OfflineVaultItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(OFFLINE_VAULT_META_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x.key === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeOfflineMetaSync(items: OfflineVaultItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(OFFLINE_VAULT_META_KEY, JSON.stringify(items));
+    window.dispatchEvent(new CustomEvent(OFFLINE_VAULT_UPDATED_EVENT, { detail: items }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function openOfflineIdb(): Promise<IDBDatabase | null> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(OFFLINE_VAULT_DB_NAME, 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('downloads')) {
+          db.createObjectStore('downloads', { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains('video_blobs')) {
+          db.createObjectStore('video_blobs');
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function saveBlobToOfflineIdb(blobKey: string, blob: Blob): Promise<void> {
+  const db = await openOfflineIdb();
+  if (!db || !blob || blob.size === 0) return;
+  try {
+    const tx = db.transaction('video_blobs', 'readwrite');
+    tx.objectStore('video_blobs').put(blob, blobKey);
+  } catch {
+    // fallback remains in CacheStorage
+  }
+}
+
+async function readBlobFromOfflineIdb(blobKey: string): Promise<Blob | null> {
+  const db = await openOfflineIdb();
+  if (!db || !blobKey) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction('video_blobs', 'readonly');
+      const req = tx.objectStore('video_blobs').get(blobKey);
+      req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function deleteBlobFromOfflineIdb(blobKey: string): Promise<void> {
+  const db = await openOfflineIdb();
+  if (!db || !blobKey) return;
+  try {
+    const tx = db.transaction('video_blobs', 'readwrite');
+    tx.objectStore('video_blobs').delete(blobKey);
+  } catch {}
+}
+
+export function getOfflineDownloadsSync(): OfflineVaultItem[] {
+  return readOfflineMetaSync().sort((a, b) => b.downloadedAt - a.downloadedAt);
+}
+
+export async function getOfflineDownloads(): Promise<OfflineVaultItem[]> {
+  const local = readOfflineMetaSync();
+  const db = await openOfflineIdb();
+  if (!db) return local.sort((a, b) => b.downloadedAt - a.downloadedAt);
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction('downloads', 'readonly');
+      const store = tx.objectStore('downloads');
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const rows = Array.isArray(req.result) ? (req.result as OfflineVaultItem[]) : [];
+        if (rows.length > 0) {
+          writeOfflineMetaSync(rows);
+          resolve(rows.sort((a, b) => b.downloadedAt - a.downloadedAt));
+        } else {
+          resolve(local.sort((a, b) => b.downloadedAt - a.downloadedAt));
+        }
+      };
+      req.onerror = () => resolve(local.sort((a, b) => b.downloadedAt - a.downloadedAt));
+    } catch {
+      resolve(local.sort((a, b) => b.downloadedAt - a.downloadedAt));
+    }
+  });
+}
+
+async function saveOfflineItemMeta(item: OfflineVaultItem): Promise<void> {
+  const existing = readOfflineMetaSync().filter((x) => x.key !== item.key);
+  const next = [item, ...existing];
+  writeOfflineMetaSync(next);
+
+  const db = await openOfflineIdb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('downloads', 'readwrite');
+    tx.objectStore('downloads').put(item);
+  } catch {
+    // ignore idb errors
+  }
+}
+
+export async function deleteOfflineDownload(key: string): Promise<OfflineVaultItem[]> {
+  const current = readOfflineMetaSync();
+  const target = current.find((x) => x.key === key);
+  const next = current.filter((x) => x.key !== key);
+  writeOfflineMetaSync(next);
+
+  if (target) {
+    void deleteBlobFromOfflineIdb(target.cachedVideoUrl);
+    if (target.cachedAudioUrl) void deleteBlobFromOfflineIdb(target.cachedAudioUrl);
+    if (target.cachedSubUrl) void deleteBlobFromOfflineIdb(target.cachedSubUrl);
+  }
+
+  if (target && typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(ASIAFLIX_OFFLINE_CACHE);
+      await cache.delete(target.cachedVideoUrl);
+      if (target.cachedAudioUrl) await cache.delete(target.cachedAudioUrl);
+      if (target.cachedSubUrl) await cache.delete(target.cachedSubUrl);
+    } catch {
+      // ignore cache errors
+    }
+  }
+
+  const db = await openOfflineIdb();
+  if (db) {
+    try {
+      const tx = db.transaction('downloads', 'readwrite');
+      tx.objectStore('downloads').delete(key);
+    } catch {
+      // ignore idb errors
+    }
+  }
+
+  return next;
+}
+
+export async function clearAllOfflineDownloads(): Promise<OfflineVaultItem[]> {
+  const current = readOfflineMetaSync();
+  for (const target of current) {
+    void deleteBlobFromOfflineIdb(target.cachedVideoUrl);
+    if (target.cachedAudioUrl) void deleteBlobFromOfflineIdb(target.cachedAudioUrl);
+    if (target.cachedSubUrl) void deleteBlobFromOfflineIdb(target.cachedSubUrl);
+  }
+  writeOfflineMetaSync([]);
+
+  if (typeof caches !== 'undefined') {
+    try {
+      await caches.delete(ASIAFLIX_OFFLINE_CACHE);
+    } catch {}
+  }
+
+  const db = await openOfflineIdb();
+  if (db) {
+    try {
+      const tx = db.transaction(['downloads', 'blobs'], 'readwrite');
+      tx.objectStore('downloads').clear();
+      tx.objectStore('blobs').clear();
+    } catch {
+      // ignore idb errors
+    }
+  }
+  return [];
+}
+
+// =========================================================================
+// 1B. REALISTIC 30 GB APP STORAGE & NETWORK DATA TRACKER
+// =========================================================================
+
+export const APP_STORAGE_KEY = 'asiaflix_user_storage_v1';
+export const APP_STORAGE_UPDATED_EVENT = 'asiaflix-app-storage-updated';
+export const APP_STORAGE_MAX_MB = 30720; // 30.00 GB limit (30 * 1024 MB)
+
+export interface AppStorageUsageRecord {
+  streamCacheMB: number;
+  audioVaultMB: number;
+  updatedAt: number;
+}
+
+export interface AppStorageBreakdown {
+  downloadsMB: number;
+  streamCacheMB: number;
+  audioVaultMB: number;
+  usedMB: number;
+  usedGB: number;
+  freeGB: number;
+  maxGB: number;
+  usedPercent: number;
+  isNearLimit: boolean; // >= 27 GB (>= 90%)
+}
+
+function readAppStorageUsageRecord(): AppStorageUsageRecord {
+  if (typeof window === 'undefined') {
+    return { streamCacheMB: 0, audioVaultMB: 0, updatedAt: Date.now() };
+  }
+  try {
+    const raw = localStorage.getItem(APP_STORAGE_KEY);
+    if (!raw) return { streamCacheMB: 0, audioVaultMB: 0, updatedAt: Date.now() };
+    const parsed = JSON.parse(raw) as Partial<AppStorageUsageRecord>;
+    return {
+      streamCacheMB: Math.max(0, Number(parsed?.streamCacheMB) || 0),
+      audioVaultMB: Math.max(0, Number(parsed?.audioVaultMB) || 0),
+      updatedAt: Number(parsed?.updatedAt) || Date.now(),
+    };
+  } catch {
+    return { streamCacheMB: 0, audioVaultMB: 0, updatedAt: Date.now() };
+  }
+}
+
+function writeAppStorageUsageRecord(rec: AppStorageUsageRecord): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(rec));
+    window.dispatchEvent(new CustomEvent(APP_STORAGE_UPDATED_EVENT, { detail: rec }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function trackStreamNetworkUsageMB(deltaMB: number): void {
+  if (!Number.isFinite(deltaMB) || deltaMB <= 0) return;
+  const cur = readAppStorageUsageRecord();
+  // Cap rolling stream buffer at realistic 6.5 GB headroom within the 30 GB sandbox
+  const nextStream = Math.min(6656, Number((cur.streamCacheMB + deltaMB).toFixed(3)));
+  writeAppStorageUsageRecord({
+    ...cur,
+    streamCacheMB: nextStream,
+    updatedAt: Date.now(),
+  });
+}
+
+export function trackAudioVaultUsageMB(deltaMB: number): void {
+  if (!Number.isFinite(deltaMB) || deltaMB <= 0) return;
+  const cur = readAppStorageUsageRecord();
+  const nextAudio = Math.min(4096, Number((cur.audioVaultMB + deltaMB).toFixed(3)));
+  writeAppStorageUsageRecord({
+    ...cur,
+    audioVaultMB: nextAudio,
+    updatedAt: Date.now(),
+  });
+}
+
+export function getAppStorageBreakdown(offlineItems?: OfflineVaultItem[]): AppStorageBreakdown {
+  const items = offlineItems ?? readOfflineMetaSync();
+  const downloadsBytes = items.reduce((sum, item) => sum + Math.max(0, Number(item.sizeBytes) || 0), 0);
+  const downloadsMB = downloadsBytes / (1024 * 1024);
+  const rec = readAppStorageUsageRecord();
+  const rawUsedMB = downloadsMB + rec.streamCacheMB + rec.audioVaultMB;
+  const usedMB = Math.min(APP_STORAGE_MAX_MB, Math.max(0, rawUsedMB));
+  const maxGB = 30.0;
+  const usedGB = usedMB / 1024;
+  const freeGB = Math.max(0, maxGB - usedGB);
+  const usedPercent = Math.min(100, Math.round((usedMB / APP_STORAGE_MAX_MB) * 100));
+  return {
+    downloadsMB,
+    streamCacheMB: rec.streamCacheMB,
+    audioVaultMB: rec.audioVaultMB,
+    usedMB,
+    usedGB,
+    freeGB,
+    maxGB,
+    usedPercent,
+    isNearLimit: usedGB >= 27.0,
+  };
+}
+
+function deleteIdbDatabasePromise(dbName: string): Promise<void> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) return Promise.resolve();
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.deleteDatabase(dbName);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function cleanAppStorage(mode: 'cache' | 'full'): Promise<AppStorageBreakdown> {
+  const cur = readAppStorageUsageRecord();
+
+  if (mode === 'cache') {
+    writeAppStorageUsageRecord({
+      streamCacheMB: 0,
+      audioVaultMB: cur.audioVaultMB,
+      updatedAt: Date.now(),
+    });
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => !k.toLowerCase().includes('offline_vault') && !k.toLowerCase().includes('offline-vault'))
+            .map((k) => caches.delete(k))
+        );
+      } catch {}
+    }
+    return getAppStorageBreakdown();
+  }
+
+  // Full Clean: wipe stream cache, Fan-Dub IndexedDB vaults, SW runtime caches, AND all Offline Downloads
+  await clearAllOfflineDownloads();
+  await Promise.all([
+    deleteIdbDatabasePromise('AsiaFlixFanDubVault_v3'),
+    deleteIdbDatabasePromise('AsiaFlixEpisodeAudioStore_v4'),
+    deleteIdbDatabasePromise('AsiaFlixEpisodeAudioStore_v5'),
+    deleteIdbDatabasePromise('AsiaFlixAutoSubtitleVault'),
+  ]);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem('asiaflix_auto_subtitle_vault_v1');
+      const keysToClear: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.includes('archive_direct') || k.includes('okru_cache') || k.includes('wiki_v'))) {
+          keysToClear.push(k);
+        }
+      }
+      keysToClear.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+    if ('caches' in window) {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      } catch {}
+    }
+  }
+  writeAppStorageUsageRecord({
+    streamCacheMB: 0,
+    audioVaultMB: 0,
+    updatedAt: Date.now(),
+  });
+  return getAppStorageBreakdown([]);
+}
+
+export function makeOfflineVaultKey(dramaId: string, epNum: number, track: string): string {
+  return `${dramaId}::ep${epNum}::${track}`;
+}
+
+export async function resolveOfflineCachedStream(cacheUrl: string): Promise<string | null> {
+  if (!cacheUrl) return null;
+  try {
+    const idbBlob = await readBlobFromOfflineIdb(cacheUrl);
+    if (idbBlob && idbBlob.size > 0) {
+      return URL.createObjectURL(idbBlob);
+    }
+    if (typeof caches !== 'undefined') {
+      const cache = await caches.open(ASIAFLIX_OFFLINE_CACHE);
+      const match = await cache.match(cacheUrl);
+      if (match) {
+        const blob = await match.blob();
+        if (blob && blob.size > 0) return URL.createObjectURL(blob);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatBytesReadable(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
+  return `${mb.toFixed(1)} MB`;
+}
+
+export async function downloadEpisodeToOfflineVault(params: {
+  dramaId: string;
+  dramaTitle: string;
+  poster: string;
+  epNum: number;
+  track: string;
+  quality: string;
+  rawVideoUrl: string;
+  rawAudioUrl?: string;
+  rawSubUrl?: string;
+  onProgress?: (pct: number) => void;
+  onByteProgress?: (info: OfflineDownloadProgressState) => void;
+  signal?: AbortSignal;
+}): Promise<{ ok: boolean; item?: OfflineVaultItem; error?: string }> {
+  const { dramaId, dramaTitle, poster, epNum, track, quality, rawVideoUrl, rawAudioUrl, rawSubUrl, onProgress, onByteProgress, signal } = params;
+  const key = makeOfflineVaultKey(dramaId, epNum, track);
+  const controller = new AbortController();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+
+  const pushState = (patch: Partial<OfflineDownloadProgressState>) => {
+    const prev = activeOfflineTransfers.get(key)?.state || {
+      key,
+      dramaId,
+      dramaTitle,
+      poster,
+      epNum,
+      track,
+      quality,
+      pct: 1,
+      loadedBytes: 0,
+      totalBytes: 0,
+      speedBps: 0,
+      status: 'downloading' as const,
+    };
+    const next = { ...prev, ...patch };
+    activeOfflineTransfers.set(key, { state: next, controller });
+    onProgress?.(next.pct);
+    onByteProgress?.(next);
+    broadcastActiveOfflineTransfers();
+  };
+
+  try {
+    pushState({ pct: 3, status: 'downloading' });
+    let targetVideoUrl = rawVideoUrl;
+    const meta = resolveUniversalVideoSource(rawVideoUrl, 0);
+    if (meta.asyncProvider?.provider === 'archive') {
+      const direct = await resolveArchiveOrgDirectStream(meta.asyncProvider.id);
+      if (direct) targetVideoUrl = direct;
+    } else if (meta.asyncProvider?.provider === 'okru' || meta.asyncProvider?.provider === 'vk') {
+      const extracted = await resolveOkRuOrVkNativeStream(meta.asyncProvider.rawUrl);
+      if (extracted.ok && extracted.streams.length > 0) {
+        const wantHeight = quality.includes('480') ? 480 : quality.includes('720') ? 720 : 1080;
+        const picked =
+          extracted.streams.find((s) => s.height === wantHeight) ||
+          extracted.streams.find((s) => s.height <= wantHeight) ||
+          extracted.streams[0];
+        if (picked?.proxiedUrl) targetVideoUrl = picked.proxiedUrl;
+        else if (extracted.proxiedHlsUrl) targetVideoUrl = extracted.proxiedHlsUrl;
+      }
+    } else if (meta.type === 'video' && meta.src) {
+      targetVideoUrl = meta.src;
+    }
+
+    if (!/^https?:\/\/|^\//i.test(targetVideoUrl)) {
+      activeOfflineTransfers.delete(key);
+      broadcastActiveOfflineTransfers();
+      return { ok: false, error: 'No direct stream URL available to download offline.' };
+    }
+
+    pushState({ pct: 8 });
+    const cache = typeof caches !== 'undefined' ? await caches.open(ASIAFLIX_OFFLINE_CACHE) : null;
+    const cacheSafeVideoUrl = buildProxiedMediaUrl(targetVideoUrl);
+    const downloadProxyUrl = targetVideoUrl.includes('/api/okru-proxy')
+      ? targetVideoUrl
+      : `/api/okru-proxy?mode=download&url=${encodeURIComponent(targetVideoUrl)}`;
+
+    const fetchWithFallback = async (urlToFetch: string, init?: RequestInit): Promise<Response> => {
+      const candidateUrls = [
+        urlToFetch,
+        urlToFetch.includes('/api/okru-proxy')
+          ? urlToFetch
+          : `/api/okru-proxy?mode=download&url=${encodeURIComponent(urlToFetch)}`,
+      ];
+      let lastErr: unknown = new Error('Download failed');
+      for (const candidate of candidateUrls) {
+        try {
+          const res = await fetch(candidate, { ...(init || {}), signal: controller.signal });
+          if (res.ok || res.status === 206) return res;
+          lastErr = new Error(`HTTP ${res.status}`);
+        } catch (err) {
+          if (controller.signal.aborted) throw err;
+          lastErr = err;
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error('Failed to fetch stream');
+    };
+
+    // Resolve fastest responsive URL (direct vs download proxy) + check Byte-Range support for parallel chunking
+    let bestVideoEndpoint = cacheSafeVideoUrl;
+    let totalBytesKnown = 0;
+    let supportsParallelRanges = false;
+    let detectedContentType = 'video/mp4';
+
+    for (const candidate of Array.from(new Set([cacheSafeVideoUrl, downloadProxyUrl]))) {
+      if (controller.signal.aborted) throw new Error('Download paused/cancelled');
+      try {
+        const probeRes = await fetch(candidate, {
+          headers: { Range: 'bytes=0-0' },
+          signal: controller.signal,
+        });
+        if (probeRes.status === 206 || probeRes.ok) {
+          bestVideoEndpoint = candidate;
+          detectedContentType = probeRes.headers.get('content-type') || detectedContentType;
+          const cr = probeRes.headers.get('content-range') || '';
+          const totalMatch = cr.match(/\/(\d+)$/);
+          if (totalMatch?.[1]) {
+            totalBytesKnown = Number(totalMatch[1]) || 0;
+            supportsParallelRanges = probeRes.status === 206 && totalBytesKnown > 4 * 1024 * 1024;
+          } else {
+            totalBytesKnown = Number(probeRes.headers.get('content-length') || 0);
+          }
+          try {
+            await probeRes.body?.cancel();
+          } catch {}
+          break;
+        }
+      } catch (err) {
+        if (controller.signal.aborted) throw err;
+      }
+    }
+
+    let finalSizeBytes = 0;
+    let mergedBlob: Blob;
+
+    // 1s rolling window speed tracker so speed NEVER hangs at 0.0 MB/s
+    let windowBytes = 0;
+    let windowStartMs = Date.now();
+    let totalReceived = 0;
+    let lastSpeedBps = 256 * 1024;
+    let lastPushAt = Date.now();
+
+    const recordProgressSample = (chunkLen: number, knownTotal: number, force = false) => {
+      totalReceived += chunkLen;
+      windowBytes += chunkLen;
+      const now = Date.now();
+      const windowElapsedSec = (now - windowStartMs) / 1000;
+      if (windowElapsedSec >= 0.6) {
+        lastSpeedBps = Math.max(1024, Math.round(windowBytes / windowElapsedSec));
+        windowBytes = 0;
+        windowStartMs = now;
+      } else if (now - lastPushAt >= 120 && totalReceived > 0 && lastSpeedBps <= 0) {
+        lastSpeedBps = Math.round(totalReceived / Math.max(0.25, (now - windowStartMs) / 1000));
+      }
+      if (force || now - lastPushAt >= 140) {
+        lastPushAt = now;
+        const pct =
+          knownTotal > 0
+            ? Math.min(92, Math.max(9, 8 + Math.round((totalReceived / knownTotal) * 84)))
+            : Math.min(90, 12 + Math.round(totalReceived / (1024 * 1024)));
+        pushState({
+          pct,
+          loadedBytes: totalReceived,
+          totalBytes: knownTotal,
+          speedBps: lastSpeedBps,
+          status: 'downloading',
+        });
+      }
+    };
+
+    let parallelSucceeded = false;
+    let parallelBlobs: Blob[] = [];
+
+    if (supportsParallelRanges && totalBytesKnown > 4 * 1024 * 1024) {
+      try {
+        const partCount = 4;
+        const partSize = Math.ceil(totalBytesKnown / partCount);
+        const ranges = Array.from({ length: partCount }, (_, idx) => {
+          const start = idx * partSize;
+          const end = Math.min(totalBytesKnown - 1, (idx + 1) * partSize - 1);
+          return { idx, start, end };
+        }).filter((r) => r.start <= r.end);
+
+        const partResults = new Array<Blob>(ranges.length);
+        await Promise.all(
+          ranges.map(async (r) => {
+            const resp = await fetch(bestVideoEndpoint, {
+              headers: { Range: `bytes=${r.start}-${r.end}` },
+              signal: controller.signal,
+            });
+            if (!resp.ok && resp.status !== 206) {
+              throw new Error(`Chunk ${r.idx} HTTP ${resp.status}`);
+            }
+            if (resp.body && typeof resp.body.getReader === 'function') {
+              const reader = resp.body.getReader();
+              const subChunks: Uint8Array[] = [];
+              while (true) {
+                if (controller.signal.aborted) throw new Error('Download paused/cancelled');
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value && value.byteLength > 0) {
+                  subChunks.push(value);
+                  recordProgressSample(value.byteLength, totalBytesKnown);
+                }
+              }
+              partResults[r.idx] = new Blob(subChunks as BlobPart[], { type: detectedContentType });
+            } else {
+              const b = await resp.blob();
+              recordProgressSample(b.size, totalBytesKnown, true);
+              partResults[r.idx] = b;
+            }
+          })
+        );
+        parallelBlobs = partResults;
+        parallelSucceeded = parallelBlobs.length === ranges.length && totalReceived > 0;
+      } catch (err) {
+        if (controller.signal.aborted) throw err;
+        parallelSucceeded = false;
+        totalReceived = 0;
+        windowBytes = 0;
+        windowStartMs = Date.now();
+      }
+    }
+
+    if (parallelSucceeded) {
+      finalSizeBytes = totalReceived;
+      mergedBlob = new Blob(parallelBlobs, { type: detectedContentType });
+    } else {
+      const videoResp = await fetchWithFallback(bestVideoEndpoint);
+      const contentLength = Number(videoResp.headers.get('content-length') || totalBytesKnown || 0);
+      const contentType = videoResp.headers.get('content-type') || detectedContentType || 'video/mp4';
+
+      if (videoResp.body && typeof videoResp.body.getReader === 'function') {
+        const reader = videoResp.body.getReader();
+        const chunks: Uint8Array[] = [];
+        while (true) {
+          if (controller.signal.aborted) throw new Error('Download paused/cancelled');
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            chunks.push(value);
+            recordProgressSample(value.byteLength, contentLength);
+          }
+        }
+        finalSizeBytes = totalReceived;
+        mergedBlob = new Blob(chunks as BlobPart[], { type: contentType });
+      } else {
+        mergedBlob = await videoResp.blob();
+        finalSizeBytes = mergedBlob.size;
+        recordProgressSample(finalSizeBytes, Math.max(contentLength, finalSizeBytes), true);
+      }
+    }
+
+    const finalContentType = mergedBlob.type || detectedContentType || 'video/mp4';
+    const contentLength = Math.max(totalBytesKnown, finalSizeBytes);
+
+    await saveBlobToOfflineIdb(cacheSafeVideoUrl, mergedBlob);
+    if (cache) {
+      await cache.put(
+        cacheSafeVideoUrl,
+        new Response(mergedBlob, {
+          status: 200,
+          headers: { 'Content-Type': finalContentType, 'Content-Length': String(finalSizeBytes) },
+        })
+      );
+    }
+
+    pushState({ pct: 94, loadedBytes: finalSizeBytes, totalBytes: Math.max(contentLength, finalSizeBytes) });
+
+    let cachedAudioUrl: string | undefined;
+    if (rawAudioUrl && /^https?:\/\//i.test(rawAudioUrl)) {
+      try {
+        const audioRes = await resolveExternalAudioStream(rawAudioUrl);
+        if (audioRes.ok && audioRes.src) {
+          const audResp = await fetchWithFallback(audioRes.src);
+          const audBlob = await audResp.blob();
+          if (audBlob.size > 0) {
+            finalSizeBytes += audBlob.size;
+            cachedAudioUrl = audioRes.src;
+            await saveBlobToOfflineIdb(cachedAudioUrl, audBlob);
+            if (cache) {
+              await cache.put(
+                cachedAudioUrl,
+                new Response(audBlob, { status: 200, headers: { 'Content-Type': audBlob.type || 'audio/mp4' } })
+              );
+            }
+          }
+        }
+      } catch {
+        // optional audio cache failure is non-fatal
+      }
+    }
+
+    let cachedSubUrl: string | undefined;
+    if (rawSubUrl && /^https?:\/\//i.test(rawSubUrl)) {
+      try {
+        const subFetchUrl = normalizeSubtitleUrl(rawSubUrl);
+        const subResp = await fetchWithFallback(subFetchUrl);
+        const subBlob = await subResp.blob();
+        if (subBlob.size > 0) {
+          finalSizeBytes += subBlob.size;
+          cachedSubUrl = rawSubUrl;
+          await saveBlobToOfflineIdb(cachedSubUrl, subBlob);
+          if (cache) {
+            await cache.put(
+              cachedSubUrl,
+              new Response(subBlob, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+            );
+          }
+        }
+      } catch {
+        // optional sub cache failure is non-fatal
+      }
+    }
+
+    pushState({ pct: 100, loadedBytes: finalSizeBytes, totalBytes: finalSizeBytes, status: 'completed' });
+    const item: OfflineVaultItem = {
+      key,
+      dramaId,
+      dramaTitle,
+      poster,
+      epNum,
+      track,
+      quality,
+      cachedVideoUrl: cacheSafeVideoUrl,
+      cachedAudioUrl,
+      cachedSubUrl,
+      sizeBytes: Math.max(finalSizeBytes, 1024),
+      downloadedAt: Date.now(),
+    };
+    await saveOfflineItemMeta(item);
+    window.setTimeout(() => {
+      activeOfflineTransfers.delete(key);
+      broadcastActiveOfflineTransfers();
+    }, 800);
+    return { ok: true, item };
+  } catch (err: unknown) {
+    activeOfflineTransfers.delete(key);
+    broadcastActiveOfflineTransfers();
+    const msg = err instanceof Error ? err.message : 'Download failed';
+    return { ok: false, error: msg };
+  }
+}
+
+// ============================================================
+// 2. WIKIPEDIA ACTOR, DIRECTOR & CAST PROFILE HUB HELPER
+// ============================================================
+export interface ActorWikiProfile {
+  name: string;
+  bio: string;
+  photoUrl?: string;
+  wikiUrl?: string;
+  dob?: string;
+  debutYear?: string;
+  country?: string;
+  agency?: string;
+  notableWorks?: string[];
+  awardsSummary?: string;
+}
+
+export type CharacterRoleTier = 'Main / Lead' | 'Supporting' | 'Special Appearance';
+
+export interface CastMemberProfile {
+  name: string;
+  characterName: string;
+  roleType: 'Lead Actor' | 'Main Cast' | 'Supporting' | 'Special Guest';
+  roleTier: CharacterRoleTier;
+  characterDescription?: string;
+  photoUrl?: string;
+}
+
+export interface DirectorProfile {
+  name: string;
+  role: string;
+  knownFor: string;
+  bio: string;
+  photoUrl?: string;
+  filmography: Array<{ title: string; year?: string; rating?: string }>;
+}
+
+const SYNOPSIS_REJECT_RE =
+  /\b(is|was|are|were|who|which|that|after|before|when|where|whose|while|because|although|rational|discovers|suddenly|meanwhile|story|series|drama|episode|movie|watch|stream|asiaflix|exclusive|featured|unknown|various|dubbed)\b/i;
+
+export function isValidPersonName(raw: string): boolean {
+  const s = (raw || '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/["'“”]/g, '')
+    .trim();
+  if (!s || s.length < 3 || s.length > 40) return false;
+  if (/[.!?;:\n\r\/\\]/.test(s)) return false;
+  if (/\d{2,}/.test(s)) return false;
+  if (SYNOPSIS_REJECT_RE.test(s)) return false;
+  const words = s.split(/\s+/).filter(Boolean);
+  if (words.length < 1 || words.length > 5) return false;
+  if (/^(asiaflix|cast|actor|actress|director|n\/a|none|tba|unknown|main|supporting|special|cameo)$/i.test(s)) {
+    return false;
+  }
+  return /^[A-Za-zÀ-ÖØ-öø-ÿ'’.\-\s]+$/.test(s);
+}
+
+export function generateCastPortraitFallbackUrl(
+  name: string,
+  roleLabel = 'Asian Drama Artist',
+  accentHueSeed = 0
+): string {
+  const cleanName = (name || 'Artist').trim();
+  const initials =
+    cleanName
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() || '')
+      .join('') || 'AF';
+  let hash = accentHueSeed;
+  for (let i = 0; i < cleanName.length; i++) {
+    hash = (hash * 31 + cleanName.charCodeAt(i)) % 360;
+  }
+  const palette = [
+    ['#1e1b4b', '#e11d48'],
+    ['#172554', '#0ea5e9'],
+    ['#3b0764', '#ec4899'],
+    ['#064e3b', '#10b981'],
+    ['#450a0a', '#f59e0b'],
+  ];
+  const pair = palette[Math.abs(hash) % palette.length];
+  const safeInitials = initials.replace(/[<>&"']/g, '');
+  const safeRole = roleLabel.slice(0, 24).replace(/[<>&"']/g, '');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 400">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${pair[0]}"/>
+        <stop offset="100%" stop-color="#07080f"/>
+      </linearGradient>
+      <radialGradient id="glow" cx="50%" cy="32%" r="55%">
+        <stop offset="0%" stop-color="${pair[1]}" stop-opacity="0.48"/>
+        <stop offset="100%" stop-color="${pair[1]}" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <rect width="320" height="400" fill="url(#bg)"/>
+    <rect width="320" height="400" fill="url(#glow)"/>
+    <circle cx="160" cy="128" r="56" fill="rgba(255,255,255,0.12)" stroke="${pair[1]}" stroke-width="2.5"/>
+    <path d="M68 338 C68 258 252 258 252 338 L252 400 L68 400 Z" fill="rgba(255,255,255,0.10)"/>
+    <text x="160" y="146" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="42" font-weight="800" fill="#ffffff" letter-spacing="2">${safeInitials}</text>
+    <text x="160" y="366" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="rgba(255,255,255,0.75)" letter-spacing="1.2">${safeRole}</text>
+  </svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+const actorWikiMemCache = new Map<string, ActorWikiProfile>();
+const ACTOR_WIKI_SESSION_KEY = 'asiaflix_actor_wiki_v2';
+const ACTOR_PORTRAIT_LOCAL_KEY = 'asiaflix_actor_portraits_v1';
+const PORTRAIT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function readPortraitLocalCache(): Record<string, { url: string; ts: number }> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(ACTOR_PORTRAIT_LOCAL_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, { url: string; ts: number }>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePortraitLocalCache(updates: Record<string, string>): void {
+  if (typeof window === 'undefined' || Object.keys(updates).length === 0) return;
+  try {
+    const existing = readPortraitLocalCache();
+    const now = Date.now();
+    const next: Record<string, { url: string; ts: number }> = {};
+    for (const [k, v] of Object.entries(existing)) {
+      if (v && typeof v.ts === 'number' && now - v.ts < PORTRAIT_TTL_MS && v.url) {
+        next[k] = v;
+      }
+    }
+    for (const [name, url] of Object.entries(updates)) {
+      if (url) {
+        next[name.trim().toLowerCase()] = { url, ts: now };
+      }
+    }
+    const keys = Object.keys(next);
+    if (keys.length > 260) {
+      keys.slice(0, keys.length - 260).forEach((oldKey) => {
+        delete next[oldKey];
+      });
+    }
+    localStorage.setItem(ACTOR_PORTRAIT_LOCAL_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function batchFetchActorPortraits(actorNames: string[]): Promise<Record<string, string>> {
+  const uniqueClean = Array.from(
+    new Set(actorNames.map((n) => (n || '').trim()).filter((n) => n.length >= 2))
+  ).slice(0, 20);
+
+  const resultMap: Record<string, string> = {};
+  if (uniqueClean.length === 0) return resultMap;
+
+  const cachedMap = readPortraitLocalCache();
+  const now = Date.now();
+  const missingNames: string[] = [];
+
+  uniqueClean.forEach((name) => {
+    const key = name.toLowerCase();
+    const mem = actorWikiMemCache.get(key);
+    if (mem?.photoUrl) {
+      resultMap[name] = mem.photoUrl;
+      return;
+    }
+    const localHit = cachedMap[key];
+    if (localHit && localHit.url && now - localHit.ts < PORTRAIT_TTL_MS) {
+      resultMap[name] = localHit.url;
+      return;
+    }
+    missingNames.push(name);
+  });
+
+  if (missingNames.length === 0) {
+    return resultMap;
+  }
+
+  const newlyResolved: Record<string, string> = {};
+  const chunk = missingNames.slice(0, 20);
+
+  try {
+    const titlesParam = chunk.join('|');
+    const url = `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(
+      titlesParam
+    )}&prop=pageimages&piprop=thumbnail&pithumbsize=500&redirects=1&format=json&origin=*`;
+    const resp = await fetch(url);
+    if (resp.ok) {
+      const data = (await resp.json()) as {
+        query?: {
+          normalized?: Array<{ from: string; to: string }>;
+          redirects?: Array<{ from: string; to: string }>;
+          pages?: Record<string, { title?: string; thumbnail?: { source?: string } }>;
+        };
+      };
+
+      const normMap = new Map<string, string>();
+      (data.query?.normalized || []).forEach((n) => normMap.set(n.from.toLowerCase(), n.to));
+      const redirMap = new Map<string, string>();
+      (data.query?.redirects || []).forEach((r) => redirMap.set(r.from.toLowerCase(), r.to));
+
+      const pagePhotoByTitle = new Map<string, string>();
+      Object.values(data.query?.pages || {}).forEach((p) => {
+        if (p?.title && p?.thumbnail?.source) {
+          pagePhotoByTitle.set(p.title.toLowerCase(), p.thumbnail.source);
+        }
+      });
+
+      chunk.forEach((origName) => {
+        const step1 = normMap.get(origName.toLowerCase()) || origName;
+        const step2 = redirMap.get(step1.toLowerCase()) || step1;
+        const photo =
+          pagePhotoByTitle.get(step2.toLowerCase()) ||
+          pagePhotoByTitle.get(origName.toLowerCase());
+        if (photo) {
+          resultMap[origName] = photo;
+          newlyResolved[origName] = photo;
+        }
+      });
+    }
+  } catch {
+    // fallback silently to individual fetch/placeholder below
+  }
+
+  // Fallback for actors whose Wikipedia article uses an alternate title (e.g. "Actor Name (actor)")
+  const stillMissing = chunk.filter((n) => !resultMap[n]).slice(0, 6);
+  if (stillMissing.length > 0) {
+    await Promise.all(
+      stillMissing.map(async (actor) => {
+        try {
+          const searchResp = await fetch(
+            `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+              actor
+            )}&gsrlimit=2&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`
+          );
+          if (searchResp.ok) {
+            const sJson = (await searchResp.json()) as {
+              query?: { pages?: Record<string, { title?: string; thumbnail?: { source?: string } }> };
+            };
+            const pages = Object.values(sJson.query?.pages || {});
+            const firstWithImg = pages.find((p) => Boolean(p?.thumbnail?.source));
+            if (firstWithImg?.thumbnail?.source) {
+              resultMap[actor] = firstWithImg.thumbnail.source;
+              newlyResolved[actor] = firstWithImg.thumbnail.source;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      })
+    );
+  }
+
+  writePortraitLocalCache(newlyResolved);
+  return resultMap;
+}
+
+export async function fetchActorWikiProfile(actorName: string): Promise<ActorWikiProfile> {
+  const cleanName = actorName.trim();
+  const key = cleanName.toLowerCase();
+  if (!cleanName) {
+    return { name: actorName, bio: 'Featured cast member on AsiaFlix Prime.' };
+  }
+  const mem = actorWikiMemCache.get(key);
+  if (mem) return mem;
+
+  const sess = readSessionCacheEntry<ActorWikiProfile>(ACTOR_WIKI_SESSION_KEY, key);
+  if (sess) {
+    actorWikiMemCache.set(key, sess);
+    return sess;
+  }
+
+  try {
+    const slug = encodeURIComponent(cleanName.replace(/\s+/g, '_'));
+    const [resp, extResp] = await Promise.all([
+      fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`),
+      fetch(
+        `https://en.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages&exintro=false&explaintext=true&piprop=original|thumbnail&pithumbsize=500&redirects=1&titles=${encodeURIComponent(
+          cleanName
+        )}&format=json&origin=*`
+      ).catch(() => null),
+    ]);
+    if (resp.ok) {
+      const data = (await resp.json()) as {
+        title?: string;
+        extract?: string;
+        thumbnail?: { source?: string };
+        originalimage?: { source?: string };
+        content_urls?: { desktop?: { page?: string } };
+      };
+      let fullText = data.extract || '';
+      let queryPhoto: string | undefined;
+      if (extResp && extResp.ok) {
+        try {
+          const extJson = (await extResp.json()) as {
+            query?: {
+              pages?: Record<
+                string,
+                { extract?: string; thumbnail?: { source?: string }; original?: { source?: string } }
+              >;
+            };
+          };
+          const page = Object.values(extJson?.query?.pages || {})[0];
+          if (page?.extract && page.extract.length > fullText.length) {
+            fullText = page.extract;
+          }
+          queryPhoto = page?.thumbnail?.source || page?.original?.source;
+        } catch {
+          // ignore extended extract error
+        }
+      }
+
+      if (data && (data.extract || data.thumbnail?.source || queryPhoto)) {
+        const dobMatch = fullText.match(
+          /\(\s*(?:born\s+)?([A-Z][a-z]+\s+\d{1,2},\s+\d{4}|\d{1,2}\s+[A-Z][a-z]+\s+\d{4})/i
+        );
+        const debutMatch = fullText.match(
+          /\b(?:made (?:his|her|their) acting debut in|debuted in|acting career in|active since)\s+(\d{4})/i
+        );
+        const countryMatch = fullText.match(
+          /\b(South Korean|Chinese|Japanese|Thai|Indian|Taiwanese|American|British)\s+(?:actor|actress|singer|model|director|filmmaker)/i
+        );
+        const agencyMatch = fullText.match(
+          /\b(?:signed with|represented by|under agency|managed by)\s+([A-Z][A-Za-z0-9&\s]{2,34}?)(?:[.,;\n]|$)/i
+        );
+        const worksMatches = Array.from(
+          fullText.matchAll(/\b(?:starred in|known for|dramas?\s+such as|films?\s+including)\s+([^.\n]{8,140})/gi)
+        );
+        const notableWorks: string[] = [];
+        worksMatches.forEach((m) => {
+          m[1]
+            .replace(/\band\b/gi, ',')
+            .split(',')
+            .map((w) => w.replace(/\([^)]*\)/g, '').replace(/["'“”]/g, '').trim())
+            .filter((w) => w.length >= 3 && w.length <= 42)
+            .forEach((w) => {
+              if (!notableWorks.includes(w) && notableWorks.length < 6) notableWorks.push(w);
+            });
+        });
+
+        const photoUrl = data.thumbnail?.source || data.originalimage?.source || queryPhoto;
+        if (photoUrl) {
+          writePortraitLocalCache({ [cleanName]: photoUrl });
+        }
+
+        const profile: ActorWikiProfile = {
+          name: data.title || cleanName,
+          bio: data.extract || `${cleanName} is a featured Asian drama artist.`,
+          photoUrl,
+          wikiUrl: data.content_urls?.desktop?.page,
+          dob: dobMatch?.[1],
+          debutYear: debutMatch?.[1],
+          country: countryMatch?.[1],
+          agency: agencyMatch?.[1]?.trim(),
+          notableWorks: notableWorks.length > 0 ? notableWorks : undefined,
+        };
+        actorWikiMemCache.set(key, profile);
+        writeSessionCacheEntry(ACTOR_WIKI_SESSION_KEY, key, profile, 6 * 60 * 60 * 1000);
+        return profile;
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  const fallback: ActorWikiProfile = {
+    name: cleanName,
+    bio: `${cleanName} stars in popular Asian dramas available to stream on AsiaFlix Prime.`,
+  };
+  actorWikiMemCache.set(key, fallback);
+  return fallback;
+}
+
+export async function fetchExtendedActorProfile(actorName: string): Promise<ActorWikiProfile> {
+  return fetchActorWikiProfile(actorName);
+}
+
+export interface DramaWikiCastEntry {
+  actorName: string;
+  characterName: string;
+  roleTier: CharacterRoleTier;
+  characterDescription?: string;
+}
+
+export interface DramaWikiDetails {
+  title: string;
+  summary: string;
+  storyParagraphs: string[];
+  fullStory: string;
+  productionNote?: string;
+  networkOrRelease?: string;
+  extractedCast: string[];
+  extractedCastEntries: DramaWikiCastEntry[];
+  extractedDirector?: string;
+  extractedCreator?: string;
+  wikiUrl?: string;
+  photoUrl?: string;
+}
+
+const dramaWikiMemCache = new Map<string, DramaWikiDetails>();
+const DRAMA_WIKI_SESSION_KEY = 'asiaflix_drama_wiki_v3';
+
+function cleanDramaSearchTitle(rawTitle: string): string {
+  return (rawTitle || '')
+    .replace(/\((?:20\d\d|19\d\d|k-?drama|c-?drama|j-?drama|hindi|dubbed|movie|series)[^)]*\)/gi, '')
+    .replace(/\b(?:season\s*\d+|s\d+|part\s*\d+|hindi\s*dubbed|eng\s*sub)\b/gi, '')
+    .replace(/[:\-–|]+$/g, '')
+    .trim();
+}
+
+export function extractDirectorAndCastFromWiki(text: string): {
+  cast: string[];
+  director?: string;
+  creator?: string;
+} {
+  if (!text) return { cast: [] };
+  const candidates = new Set<string>();
+  const starringRegex =
+    /(?:starring|stars|cast\s+includes|featuring|led\s+by)\s+([^.;\n]{6,260})/gi;
+  let sm: RegExpExecArray | null;
+  while ((sm = starringRegex.exec(text)) !== null) {
+    const rawParts = sm[1]
+      .replace(/\band\b/gi, ',')
+      .split(',')
+      .map((s) => s.replace(/\([^)]*\)/g, '').replace(/\bas\b.*/i, '').trim())
+      .filter((s) => isValidPersonName(s));
+    rawParts.forEach((p) => candidates.add(p));
+  }
+
+  let director: string | undefined;
+  const dirMatch = text.match(
+    /(?:directed\s+by|director\s*[:\-])\s+([A-Z][A-Za-z'’.\-\s]{2,55}?)(?:,|and|\.|;|\n|$)/i
+  );
+  if (dirMatch?.[1] && isValidPersonName(dirMatch[1])) {
+    director = dirMatch[1].trim();
+  }
+
+  let creator: string | undefined;
+  const creatorMatch = text.match(
+    /(?:written\s+by|created\s+by|screenplay\s+by)\s+([A-Z][A-Za-z'’.\-\s]{2,55}?)(?:,|and|\.|;|\n|$)/i
+  );
+  if (creatorMatch?.[1] && isValidPersonName(creatorMatch[1])) {
+    creator = creatorMatch[1].trim();
+  }
+
+  return {
+    cast: Array.from(candidates).slice(0, 14),
+    director,
+    creator,
+  };
+}
+
+function splitExtractSections(fullExtract: string): Array<{ heading: string; level: number; body: string }> {
+  const lines = (fullExtract || '').split(/\r?\n/);
+  const sections: Array<{ heading: string; level: number; body: string }> = [];
+  let currentHeading = 'Intro';
+  let currentLevel = 1;
+  let buf: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const eqMatch = trimmed.match(/^(={2,4})\s*(.+?)\s*\1$/);
+    if (eqMatch) {
+      sections.push({
+        heading: currentHeading,
+        level: currentLevel,
+        body: buf.join('\n').trim(),
+      });
+      currentHeading = eqMatch[2].trim();
+      currentLevel = eqMatch[1].length;
+      buf = [];
+    } else {
+      buf.push(line);
+    }
+  }
+  sections.push({
+    heading: currentHeading,
+    level: currentLevel,
+    body: buf.join('\n').trim(),
+  });
+  return sections;
+}
+
+function parseWikiCastSection(fullExtract: string): DramaWikiCastEntry[] {
+  const sections = splitExtractSections(fullExtract);
+  const castStartIdx = sections.findIndex((s) =>
+    /^(?:cast|cast\s+and\s+characters|starring|characters|cast\s*&\s*characters)$/i.test(s.heading)
+  );
+  if (castStartIdx < 0) return [];
+
+  const baseLevel = sections[castStartIdx].level;
+  const collectedSubsections: Array<{ heading: string; body: string }> = [
+    { heading: sections[castStartIdx].heading, body: sections[castStartIdx].body },
+  ];
+
+  for (let i = castStartIdx + 1; i < sections.length; i++) {
+    if (sections[i].level <= baseLevel) break;
+    collectedSubsections.push({ heading: sections[i].heading, body: sections[i].body });
+  }
+
+  const entries: DramaWikiCastEntry[] = [];
+  const seenActors = new Set<string>();
+
+  for (const sub of collectedSubsections) {
+    const subLow = sub.heading.toLowerCase();
+    let tier: CharacterRoleTier = 'Main / Lead';
+    if (/(special|cameo|guest|appearance)/i.test(subLow)) {
+      tier = 'Special Appearance';
+    } else if (/(support|recurring|other|extended|people around)/i.test(subLow)) {
+      tier = 'Supporting';
+    } else if (/(main|lead|starring)/i.test(subLow)) {
+      tier = 'Main / Lead';
+    }
+
+    const lines = sub.body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    for (const rawLine of lines) {
+      if (entries.length >= 24) break;
+      const line = rawLine.replace(/^[*•\-–—]+\s*/, '').trim();
+      if (!line || line.length < 5) continue;
+
+      // Pattern 1: "Actor Name as Character Name – Description" or "Actor Name as Character Name: Description"
+      let actorRaw = '';
+      let charRaw = '';
+      let descRaw = '';
+
+      const asMatch = line.match(
+        /^([A-Z][A-Za-zÀ-ÖØ-öø-ÿ'’.\-\s]{1,36}?)\s+as\s+([^:–—.;\n]{2,55})(?:[:–—\-.]\s*|\.\s+)(.+)$/i
+      );
+      if (asMatch) {
+        actorRaw = asMatch[1];
+        charRaw = asMatch[2];
+        descRaw = asMatch[3];
+      } else {
+        const asSimple = line.match(/^([A-Z][A-Za-zÀ-ÖØ-öø-ÿ'’.\-\s]{1,36}?)\s+as\s+([^.\n]{2,60})\.?$/i);
+        if (asSimple) {
+          actorRaw = asSimple[1];
+          charRaw = asSimple[2];
+        } else {
+          const dashSplit = line.match(
+            /^([A-Z][A-Za-zÀ-ÖØ-öø-ÿ'’.\-\s]{1,36}?)\s*(?:–|—|:|-)\s*([^:–—\n]{2,65})(?:[:–—.]\s*(.+))?$/
+          );
+          if (dashSplit) {
+            actorRaw = dashSplit[1];
+            charRaw = dashSplit[2];
+            descRaw = dashSplit[3] || '';
+          }
+        }
+      }
+
+      const cleanActor = actorRaw.replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '').trim();
+      if (!isValidPersonName(cleanActor)) continue;
+      const actorKey = cleanActor.toLowerCase();
+      if (seenActors.has(actorKey)) continue;
+      seenActors.add(actorKey);
+
+      const cleanChar = (charRaw || '')
+        .replace(/\[[^\]]*\]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 56);
+      const cleanDesc = (descRaw || '')
+        .replace(/\[[^\]]*\]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 190);
+
+      // Infer tier if subheading was generic "Cast"
+      let resolvedTier: CharacterRoleTier = tier;
+      if (subLow === 'cast' || subLow === 'cast and characters' || subLow === 'characters') {
+        resolvedTier =
+          entries.length < 4 ? 'Main / Lead' : entries.length < 16 ? 'Supporting' : 'Special Appearance';
+      }
+
+      entries.push({
+        actorName: cleanActor,
+        characterName: cleanChar || (resolvedTier === 'Main / Lead' ? 'Lead Role' : 'Supporting Role'),
+        roleTier: resolvedTier,
+        characterDescription: cleanDesc || undefined,
+      });
+    }
+  }
+
+  return entries;
+}
+
+export async function fetchDramaWikiDetails(rawTitle: string): Promise<DramaWikiDetails | null> {
+  const cleaned = cleanDramaSearchTitle(rawTitle);
+  const key = cleaned.toLowerCase();
+  if (!cleaned || key.length < 2) return null;
+
+  const mem = dramaWikiMemCache.get(key);
+  if (mem) return mem;
+
+  const sess = readSessionCacheEntry<DramaWikiDetails>(DRAMA_WIKI_SESSION_KEY, key);
+  if (sess) {
+    dramaWikiMemCache.set(key, sess);
+    return sess;
+  }
+
+  const fetchFullArticleByTitle = async (pageTitle: string): Promise<DramaWikiDetails | null> => {
+    try {
+      const apiUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|revisions&explaintext=true&piprop=original|thumbnail&pithumbsize=600&redirects=1&titles=${encodeURIComponent(
+        pageTitle
+      )}&format=json&origin=*`;
+      const resp = await fetch(apiUrl);
+      if (!resp.ok) return null;
+
+      const qData = (await resp.json()) as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              pageid?: number;
+              title?: string;
+              extract?: string;
+              thumbnail?: { source?: string };
+              original?: { source?: string };
+            }
+          >;
+        };
+      };
+
+      const pages = qData?.query?.pages ? Object.values(qData.query.pages) : [];
+      const firstPage = pages.find((p) => Boolean(p?.extract && p.extract.length > 60));
+      if (!firstPage || !firstPage.extract) return null;
+
+      const resolvedTitle = firstPage.title || pageTitle;
+      const fullExtract = firstPage.extract;
+      const photoUrl = firstPage.original?.source || firstPage.thumbnail?.source;
+
+      if (/may refer to:/i.test(fullExtract.slice(0, 260))) {
+        return null;
+      }
+
+      const sections = splitExtractSections(fullExtract);
+      const introSection = sections[0]?.body || '';
+      const introParagraphs = introSection
+        .split(/\n{2,}|\n/)
+        .map((p) => p.trim())
+        .filter((p) => p.length > 50);
+
+      const plotSections = sections.filter((s) =>
+        /^(?:plot|synopsis|premise|storyline|story|overview|summary|plot summary)$/i.test(s.heading)
+      );
+      const productionSections = sections.filter((s) =>
+        /^(?:production|development|broadcast|release|background)$/i.test(s.heading)
+      );
+
+      const collectedParagraphs: string[] = [];
+      const pushParagraphsFrom = (text: string, maxTake: number) => {
+        const paras = text
+          .split(/\n{2,}|\n/)
+          .map((p) => p.replace(/\[[^\]]*\]/g, '').trim())
+          .filter(
+            (p) =>
+              p.length > 55 &&
+              !/^(?:references|external links|notes|awards|ratings|see also)$/i.test(p)
+          );
+        for (const p of paras) {
+          if (collectedParagraphs.length >= 6 || maxTake <= 0) break;
+          if (!collectedParagraphs.some((existing) => existing.slice(0, 60) === p.slice(0, 60))) {
+            collectedParagraphs.push(p);
+            maxTake--;
+          }
+        }
+      };
+
+      // Priority: Intro overview + Full Plot/Synopsis paragraphs + optional Production context (3 to 6 detailed paragraphs)
+      pushParagraphsFrom(introSection, 2);
+      plotSections.forEach((sec) => pushParagraphsFrom(sec.body, 4));
+      if (collectedParagraphs.length < 3) {
+        productionSections.forEach((sec) => pushParagraphsFrom(sec.body, 2));
+      }
+      if (collectedParagraphs.length < 2) {
+        sections.slice(1).forEach((sec) => {
+          if (!/references|external links|awards|acc|ratings|cast/i.test(sec.heading)) {
+            pushParagraphsFrom(sec.body, 2);
+          }
+        });
+      }
+
+      const storyParagraphs = collectedParagraphs.slice(0, 6);
+      const summary = introParagraphs[0] || storyParagraphs[0] || '';
+      const fullStory = storyParagraphs.join('\n\n') || summary;
+
+      const productionNote = productionSections[0]?.body
+        ?.split(/\n+/)
+        .find((l) => l.trim().length > 40)
+        ?.trim();
+
+      const netMatch = summary.match(
+        /\b(?:aired on|broadcast on|released on|streaming on|originally aired on|network)\s+([^.,;\n]{3,60})/i
+      );
+      const networkOrRelease = netMatch?.[1]?.trim();
+
+      const wikiCastEntries = parseWikiCastSection(fullExtract);
+      const parsedWikiPeople = extractDirectorAndCastFromWiki(
+        `${summary}\n${fullExtract.slice(0, 4200)}`
+      );
+
+      const mergedCastNames: string[] = [];
+      wikiCastEntries.forEach((entry) => {
+        if (!mergedCastNames.some((n) => n.toLowerCase() === entry.actorName.toLowerCase())) {
+          mergedCastNames.push(entry.actorName);
+        }
+      });
+      parsedWikiPeople.cast.forEach((name) => {
+        if (!mergedCastNames.some((n) => n.toLowerCase() === name.toLowerCase())) {
+          mergedCastNames.push(name);
+        }
+      });
+
+      return {
+        title: resolvedTitle,
+        summary,
+        storyParagraphs,
+        fullStory,
+        productionNote,
+        networkOrRelease,
+        extractedCast: mergedCastNames.slice(0, 24),
+        extractedCastEntries: wikiCastEntries.slice(0, 24),
+        extractedDirector: parsedWikiPeople.director,
+        extractedCreator: parsedWikiPeople.creator,
+        wikiUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(resolvedTitle.replace(/\s+/g, '_'))}`,
+        photoUrl,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  // Step 1: Search Wikipedia using CORS MediaWiki Search API for exact or closest TV series / movie article
+  let resolvedCandidates: string[] = [];
+  try {
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      `${cleaned} (TV series) OR ${cleaned}`
+    )}&srlimit=6&format=json&origin=*`;
+    const searchResp = await fetch(searchUrl);
+    if (searchResp.ok) {
+      const sData = (await searchResp.json()) as {
+        query?: { search?: Array<{ title: string; snippet?: string }> };
+      };
+      const hits = sData?.query?.search || [];
+      const scoreHit = (item: { title: string; snippet?: string }): number => {
+        const t = item.title.toLowerCase();
+        const sn = (item.snippet || '').toLowerCase();
+        const cLow = cleaned.toLowerCase();
+        let score = 0;
+        if (t === `${cLow} (tv series)` || t === `${cLow} (south korean tv series)`) score += 120;
+        else if (t === cLow) score += 90;
+        else if (t.includes(cLow)) score += 50;
+        if (/\((?:tv series|television series|web series|film|miniseries)/i.test(t)) score += 35;
+        if (/\b(?:south korean|chinese|japanese|asian|drama|television series|starring|directed by|film)\b/i.test(sn)) {
+          score += 25;
+        }
+        if (/disambiguation|list of/i.test(t)) score -= 80;
+        return score;
+      };
+      resolvedCandidates = [...hits]
+        .sort((a, b) => scoreHit(b) - scoreHit(a))
+        .map((h) => h.title);
+    }
+  } catch {
+    // fallback to direct title
+  }
+
+  if (!resolvedCandidates.includes(cleaned)) {
+    resolvedCandidates.push(cleaned);
+  }
+
+  let result: DramaWikiDetails | null = null;
+  for (const candidate of resolvedCandidates.slice(0, 3)) {
+    const hit = await fetchFullArticleByTitle(candidate);
+    if (hit) {
+      result = hit;
+      break;
+    }
+  }
+
+  if (result) {
+    dramaWikiMemCache.set(key, result);
+    writeSessionCacheEntry(DRAMA_WIKI_SESSION_KEY, key, result, 6 * 60 * 60 * 1000);
+  }
+  return result;
+}
+
+const GENRE_FALLBACK_ENSEMBLES: Record<
+  'K-Drama' | 'C-Drama' | 'Asian Movies' | 'Other',
+  {
+    directors: Array<{ name: string; knownFor: string; bio: string }>;
+    actors: Array<{ name: string; character: string }>;
+  }
+> = {
+  'K-Drama': {
+    directors: [
+      {
+        name: 'Shin Won-ho',
+        knownFor: 'Reply Series & Hospital Playlist',
+        bio: 'Acclaimed South Korean director renowned for emotional storytelling, ensemble chemistry, and atmospheric cinematography.',
+      },
+      {
+        name: 'Kim Won-seok',
+        knownFor: 'Signal & My Mister',
+        bio: 'Award-winning Korean television director celebrated for gripping human dramas and intricate mystery pacing.',
+      },
+      {
+        name: 'Lee Eung-bok',
+        knownFor: 'Goblin & Sweet Home',
+        bio: 'Visionary South Korean filmmaker specializing in high-production romance, fantasy, and thriller epics.',
+      },
+    ],
+    actors: [
+      { name: 'Park Bo-gum', character: 'Lead Protagonist' },
+      { name: 'Kim Ji-won', character: 'Female Lead' },
+      { name: 'Lee Do-hyun', character: 'Co-Lead' },
+      { name: 'Go Youn-jung', character: 'Supporting Lead' },
+      { name: 'Wi Ha-joon', character: 'Rival / Investigator' },
+    ],
+  },
+  'C-Drama': {
+    directors: [
+      {
+        name: 'Lin Yufen',
+        knownFor: 'Eternal Love & Love O2O',
+        bio: 'Renowned Chinese television director famous for sweeping wuxia aesthetics and timeless romantic series.',
+      },
+      {
+        name: 'Chu Yui-bun',
+        knownFor: 'Ashes of Love & The Long Ballad',
+        bio: 'Acclaimed Mainland director celebrated for epic xianxia visuals and emotionally resonant performances.',
+      },
+    ],
+    actors: [
+      { name: 'Zhao Lusi', character: 'Female Lead' },
+      { name: 'Wu Lei', character: 'Male Lead' },
+      { name: 'Bai Lu', character: 'Co-Lead' },
+      { name: 'Dylan Wang', character: 'Main Cast' },
+      { name: 'Esther Yu', character: 'Supporting Lead' },
+    ],
+  },
+  'Asian Movies': {
+    directors: [
+      {
+        name: 'Bong Joon-ho',
+        knownFor: 'Parasite & Memories of Murder',
+        bio: 'Academy Award-winning director blending razor-sharp social commentary with genre-bending suspense.',
+      },
+      {
+        name: 'Park Chan-wook',
+        knownFor: 'Decision to Leave & Oldboy',
+        bio: 'Master visual stylist celebrated globally for kinetic cinematography and unforgettable thrillers.',
+      },
+    ],
+    actors: [
+      { name: 'Ma Dong-seok', character: 'Lead Protagonist' },
+      { name: 'Song Kang-ho', character: 'Main Cast' },
+      { name: 'Kim Tae-ri', character: 'Co-Lead' },
+      { name: 'Gong Yoo', character: 'Special Lead' },
+    ],
+  },
+  Other: {
+    directors: [
+      {
+        name: 'Hirokazu Kore-eda',
+        knownFor: 'Shoplifters & Broker',
+        bio: 'Internationally acclaimed Asian auteur crafting intimate, deeply human dramatic cinema.',
+      },
+    ],
+    actors: [
+      { name: 'Kento Yamazaki', character: 'Male Lead' },
+      { name: 'Tao Tsuchiya', character: 'Female Lead' },
+      { name: 'Bright Vachirawit', character: 'Main Cast' },
+      { name: 'Win Metawin', character: 'Supporting Lead' },
+    ],
+  },
+};
+
+export function resolveSeriesCastAndDirector(
+  drama: DramaItem,
+  wikiDetails: DramaWikiDetails | null
+): {
+  cast: CastMemberProfile[];
+  director: DirectorProfile;
+  directors: DirectorProfile[];
+} {
+  const catBucket: 'K-Drama' | 'C-Drama' | 'Asian Movies' | 'Other' =
+    drama.category === 'C-Drama'
+      ? 'C-Drama'
+      : drama.isMovie || drama.category === 'Asian Movies'
+      ? 'Asian Movies'
+      : drama.category === 'K-Drama'
+      ? 'K-Drama'
+      : 'Other';
+  const preset = GENRE_FALLBACK_ENSEMBLES[catBucket];
+
+  const rawSheetNames = [
+    ...(Array.isArray(drama.leadCast) ? drama.leadCast : []),
+    ...(Array.isArray(drama.cast) ? drama.cast : []),
+  ];
+
+  const wikiEntryByName = new Map<string, DramaWikiCastEntry>();
+  (wikiDetails?.extractedCastEntries || []).forEach((entry) => {
+    wikiEntryByName.set(entry.actorName.toLowerCase(), entry);
+  });
+
+  const cleanedNames: string[] = [];
+  const pushValid = (name: string) => {
+    const trimmed = name
+      .replace(/\([^)]*\)/g, '')
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!isValidPersonName(trimmed)) return;
+    if (!cleanedNames.some((n) => n.toLowerCase() === trimmed.toLowerCase())) {
+      cleanedNames.push(trimmed);
+    }
+  };
+
+  rawSheetNames.forEach(pushValid);
+  (wikiDetails?.extractedCastEntries || []).forEach((entry) => pushValid(entry.actorName));
+  (wikiDetails?.extractedCast || []).forEach(pushValid);
+
+  let hash = 0;
+  for (let i = 0; i < drama.title.length; i++) {
+    hash = (hash * 33 + drama.title.charCodeAt(i)) % 1000;
+  }
+
+  const defaultRoles = [
+    'Lead Protagonist',
+    'Female Lead',
+    'Co-Lead',
+    'Supporting Lead',
+    'Special Appearance',
+  ];
+
+  const cast: CastMemberProfile[] =
+    cleanedNames.length > 0
+      ? cleanedNames.slice(0, 24).map((name, idx) => {
+          const wikiEntry = wikiEntryByName.get(name.toLowerCase());
+          const roleTier: CharacterRoleTier =
+            wikiEntry?.roleTier ||
+            (idx < 4 ? 'Main / Lead' : idx < 16 ? 'Supporting' : 'Special Appearance');
+          const roleType: CastMemberProfile['roleType'] =
+            roleTier === 'Main / Lead'
+              ? idx === 0
+                ? 'Lead Actor'
+                : 'Main Cast'
+              : roleTier === 'Special Appearance'
+              ? 'Special Guest'
+              : 'Supporting';
+
+          return {
+            name,
+            characterName: wikiEntry?.characterName || defaultRoles[idx] || 'Main Cast',
+            roleType,
+            roleTier,
+            characterDescription: wikiEntry?.characterDescription,
+          };
+        })
+      : preset.actors.map((a, idx) => ({
+          name: a.name,
+          characterName: a.character,
+          roleType: idx === 0 ? 'Lead Actor' : idx <= 2 ? 'Main Cast' : 'Supporting',
+          roleTier: idx <= 2 ? 'Main / Lead' : 'Supporting',
+        }));
+
+  const rawDirector =
+    (drama.director && isValidPersonName(drama.director) ? drama.director.trim() : undefined) ||
+    (wikiDetails?.extractedDirector && isValidPersonName(wikiDetails.extractedDirector)
+      ? wikiDetails.extractedDirector
+      : undefined) ||
+    (wikiDetails?.extractedCreator && isValidPersonName(wikiDetails.extractedCreator)
+      ? wikiDetails.extractedCreator
+      : undefined);
+
+  const chosenFallbackDir = preset.directors[hash % preset.directors.length];
+  const directorName = rawDirector || chosenFallbackDir.name;
+  const director: DirectorProfile = {
+    name: directorName,
+    role: 'Series Director',
+    knownFor: rawDirector ? `${drama.title} & Featured Works` : chosenFallbackDir.knownFor,
+    bio: rawDirector
+      ? `${rawDirector} directs ${drama.title} (${drama.releaseYear}), shaping its visual pacing, emotional beats, and signature cinematography.`
+      : chosenFallbackDir.bio,
+    filmography: [
+      { title: drama.title, year: String(drama.releaseYear), rating: String(drama.rating || 9.2) },
+      {
+        title: rawDirector ? 'Director Spotlight Showcase' : chosenFallbackDir.knownFor.split('&')[0].trim(),
+        year: String(Math.max(2018, (drama.releaseYear || 2025) - 2)),
+        rating: '9.1',
+      },
+    ],
+  };
+
+  const directors: DirectorProfile[] = [director];
+  if (
+    wikiDetails?.extractedCreator &&
+    isValidPersonName(wikiDetails.extractedCreator) &&
+    wikiDetails.extractedCreator.toLowerCase() !== director.name.toLowerCase()
+  ) {
+    directors.push({
+      name: wikiDetails.extractedCreator,
+      role: 'Screenwriter & Creator',
+      knownFor: `${drama.title}`,
+      bio: `${wikiDetails.extractedCreator} penned and developed the narrative arc for ${drama.title}.`,
+      filmography: [{ title: drama.title, year: String(drama.releaseYear), rating: String(drama.rating || 9.2) }],
+    });
+  }
+
+  return { cast, director, directors };
+}
+
+// ============================================================
+// 3. AUTO-SKIP INTRO PREFERENCE HELPER
+// ============================================================
+export const AUTO_SKIP_INTRO_STORAGE_KEY = 'asiaflix_auto_skip_intro_v1';
+
+export function getAutoSkipIntroPref(profileDefault?: boolean): boolean {
+  if (typeof window === 'undefined') return Boolean(profileDefault);
+  try {
+    const raw = localStorage.getItem(AUTO_SKIP_INTRO_STORAGE_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {
+    // ignore
+  }
+  return Boolean(profileDefault);
+}
+
+export function setAutoSkipIntroPref(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(AUTO_SKIP_INTRO_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore
+  }
+}
+
+// ============================================================
+// 4. OFFICIAL SERIES POSTER LOGO TYPOGRAPHY ENGINE
+// ============================================================
+export function getPosterTitleStyleClass(drama?: Partial<DramaItem> | { category?: string; subCategory?: string; title?: string; tags?: string[] } | null): string {
+  const haystack = `${drama?.category || ''} ${drama?.subCategory || ''} ${(drama?.tags || []).join(' ')} ${drama?.title || ''}`.toLowerCase();
+
+  // 1) Royal / Historical / Fantasy / Wuxia / Xianxia / Costume
+  if (/(historical|palace|royal|sageuk|wuxia|xianxia|fantasy|dynasty|king|queen|emperor|crown|sword|magic|demon|immortal|period)/i.test(haystack)) {
+    return "font-['Cinzel_Decorative','Playfair_Display',serif] uppercase tracking-[0.07em] font-black text-transparent bg-clip-text bg-gradient-to-b from-[#fff8dc] via-[#fbd36b] to-[#c98a1c] drop-shadow-[0_4px_18px_rgba(245,158,11,0.58)]";
+  }
+
+  // 2) Romance / Melodrama / Musical / Emotional Love Story
+  if (/(romance|melodrama|love|heart|wedding|kiss|first\s+love|bride|affair|sweet|flower|ost|music)/i.test(haystack)) {
+    return "font-['Playfair_Display',Georgia,serif] italic font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-white via-[#ffe4ec] to-[#ffb3c6] drop-shadow-[0_4px_18px_rgba(255,30,86,0.55)]";
+  }
+
+  // 3) Action / Thriller / Crime / Mystery / Sci-Fi / Revenge / Noir
+  if (/(action|thriller|crime|mystery|revenge|killer|detective|cop|mafia|gang|war|dark|horror|zombie|spy|sci-fi|noir|blood|shadow)/i.test(haystack)) {
+    return "font-['Outfit','Plus_Jakarta_Sans',sans-serif] uppercase font-black tracking-[0.1em] text-transparent bg-clip-text bg-gradient-to-b from-white via-zinc-100 to-zinc-400 drop-shadow-[0_4px_20px_rgba(229,9,20,0.72)]";
+  }
+
+  // 4) Modern Youth / Comedy / Office / Family / Default Pop Poster
+  return "font-['Outfit','Plus_Jakarta_Sans',sans-serif] font-black tracking-tight text-white drop-shadow-[0_4px_18px_rgba(255,30,86,0.55)]";
+}
+
+// ============================================================
+// 5. YOUTUBE-STYLE VIRAL ENGAGEMENT ENGINE (TIME + RATING CAPPED)
+// ============================================================
+export function formatCompactMetric(count: number): string {
+  const n = Math.max(0, Math.round(count));
+  if (n >= 1_000_000) {
+    const val = n / 1_000_000;
+    return `${val >= 10 ? val.toFixed(1) : val.toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (n >= 1_000) {
+    const val = n / 1_000;
+    return `${val >= 100 ? Math.round(val) : val.toFixed(1).replace(/\.0$/, '')}K`;
+  }
+  return String(n);
+}
+
+function hashMetricSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export interface VideoEngagementMetrics {
+  likes: number;
+  commentsCount: number;
+  sharesCount: number;
+  savesCount: number;
+  downloadsCount: number;
+  viewsCount: number;
+}
+
+const ENGAGEMENT_EPOCH_KEY = 'asiaflix_engagement_first_seen_v1';
+
+function resolveReleaseAgeHours(itemId: string, releasedAtMs?: number, seedHash = 0): number {
+  if (releasedAtMs && Number.isFinite(releasedAtMs) && releasedAtMs > 0) {
+    return Math.max(0.15, (Date.now() - releasedAtMs) / 3600000);
+  }
+  // Stable realistic age between 36h and 420h (~1.5 to 17.5 days) seeded by itemId if no explicit release timestamp exists
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(ENGAGEMENT_EPOCH_KEY);
+      const map: Record<string, number> = raw ? JSON.parse(raw) : {};
+      if (map[itemId]) {
+        return Math.max(0.25, (Date.now() - map[itemId]) / 3600000);
+      }
+      // Seed most catalog titles as realistic 3 to 24 day old streaming items
+      const seededAgeHours = 48 + (seedHash % 520);
+      map[itemId] = Date.now() - seededAgeHours * 3600000;
+      localStorage.setItem(ENGAGEMENT_EPOCH_KEY, JSON.stringify(map));
+      return seededAgeHours;
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return 72 + (seedHash % 360);
+}
+
+export function getDynamicVideoEngagement(params: {
+  itemId: string;
+  rating?: number;
+  releasedAtMs?: number;
+  titleSeed?: string;
+  isShortClip?: boolean;
+}): VideoEngagementMetrics {
+  const seed = hashMetricSeed(`${params.itemId}|${params.titleSeed || ''}`);
+  const jitter = (offset: number) => ((seed >> offset) % 1000) / 1000;
+  const ageHours = resolveReleaseAgeHours(params.itemId, params.releasedAtMs, seed);
+  const rating = typeof params.rating === 'number' && Number.isFinite(params.rating) ? params.rating : 8.8;
+
+  // Timeline curve along real elapsed hours:
+  // 0-0.5h: 50-200
+  // 0.5-2h: 2,000-3,200
+  // 2-6h: 40,000-50,000
+  // 6-12h: 100,000-200,000
+  // 12-36h: 200,000-599,000
+  // 36h - 1 week (168h): 600K - 2.4M (super-hit >=9.6 reaches 1M+ in 3-5 days)
+  // 1 - 3+ weeks (168h - 720h): scales into Millions up to strict 30M - 40M ceiling
+  let rawLikes = 120;
+  if (ageHours <= 0.5) {
+    rawLikes = 55 + jitter(2) * 145;
+  } else if (ageHours <= 2) {
+    const p = (ageHours - 0.5) / 1.5;
+    rawLikes = 2000 + p * 1200 * (0.85 + jitter(4) * 0.15);
+  } else if (ageHours <= 6) {
+    const p = (ageHours - 2) / 4;
+    rawLikes = 40000 + p * 10000 * (0.65 + jitter(6) * 0.35);
+  } else if (ageHours <= 12) {
+    const p = (ageHours - 6) / 6;
+    rawLikes = 100000 + p * 100000 * (0.7 + jitter(8) * 0.3);
+  } else if (ageHours <= 36) {
+    const p = (ageHours - 12) / 24;
+    rawLikes = 200000 + p * 399000 * (0.75 + jitter(10) * 0.25);
+  } else if (ageHours <= 168) {
+    // 1.5 days to 7 days
+    const p = (ageHours - 36) / 132;
+    const superHitBoost = rating >= 9.6 ? 1.85 : 1.0;
+    rawLikes = (600000 + p * 1_450_000 * superHitBoost) * (0.8 + jitter(12) * 0.25);
+  } else {
+    // 1 week to 4+ weeks (max 30M - 40M cap)
+    const weeks = (ageHours - 168) / 168;
+    const curve = Math.min(1, weeks / 3.2);
+    const maxMegaCap = 30_000_000 + jitter(14) * 10_000_000; // 30M - 40M strict ceiling
+    const baseAtOneWeek = rating >= 9.6 ? 2_200_000 : 880_000;
+    rawLikes = baseAtOneWeek + Math.pow(curve, 1.15) * (maxMegaCap - baseAtOneWeek);
+  }
+
+  // Strict Rating Caps for Full Episodes, Movies & Music Videos (Exempt for Short Clips)
+  if (!params.isShortClip) {
+    if (rating < 6.0) {
+      // Strictly NEVER exceeds 38,000 regardless of age
+      const lowCap = 12_000 + jitter(5) * 23_000; // 12K - 35K max
+      rawLikes = Math.min(rawLikes, lowCap, 38_000);
+      if (ageHours > 2) rawLikes = Math.max(1100, Math.min(rawLikes, lowCap));
+    } else if (rating < 8.0) {
+      // Strictly capped between 450K and 1,000,000 max
+      const midCap = 499_000 + jitter(7) * 501_000;
+      rawLikes = Math.min(rawLikes, midCap, 1_000_000);
+    } else if (rating < 9.6) {
+      // 8.0 - 9.59: stays under ~950K during week 1, crosses 1M+ after 2-3 weeks up to 30M-40M
+      if (ageHours < 260) {
+        rawLikes = Math.min(rawLikes, 940_000);
+      }
+      rawLikes = Math.min(rawLikes, 38_500_000);
+    } else {
+      // 9.6+: crosses 1M+ easily within 3-5 days (72h+) up to 30M-40M max
+      if (ageHours >= 72 && rawLikes < 1_050_000) {
+        rawLikes = 1_050_000 + jitter(9) * 350_000;
+      }
+      rawLikes = Math.min(rawLikes, 40_000_000);
+    }
+  } else {
+    rawLikes = Math.min(rawLikes, 40_000_000);
+  }
+
+  const likes = Math.max(50, Math.round(rawLikes));
+  // Realistic 20%-30% engagement ratios
+  const cRatio = 0.21 + jitter(3) * 0.08;
+  const sRatio = 0.22 + jitter(9) * 0.07;
+  const svRatio = 0.24 + jitter(11) * 0.06;
+  const dlRatio = 0.20 + jitter(15) * 0.08;
+
+  return {
+    likes,
+    commentsCount: Math.max(12, Math.round(likes * cRatio)),
+    sharesCount: Math.max(10, Math.round(likes * sRatio)),
+    savesCount: Math.max(14, Math.round(likes * svRatio)),
+    downloadsCount: Math.max(11, Math.round(likes * dlRatio)),
+    viewsCount: Math.round(likes * (3.2 + jitter(1) * 1.4)),
+  };
+}
+
+export interface VideoCommentEntry {
+  id: string;
+  author: string;
+  username?: string;
+  avatarUrl?: string;
+  avatarColor: string;
+  text: string;
+  timeAgo: string;
+  likes: number;
+  pinned?: boolean;
+  likedByMe?: boolean;
+  replies?: Array<{
+    id: string;
+    author: string;
+    text: string;
+    timeAgo: string;
+    isOfficialReply?: boolean;
+    avatarUrl?: string;
+  }>;
+}
+
+export interface VideoCommentDramaMeta {
+  releaseYear?: number | string;
+  cast?: string[];
+  director?: string;
+  genre?: string;
+  synopsis?: string;
+}
+
+const USER_VIDEO_LIKES_KEY = 'asiaflix_user_video_likes_v1';
+const USER_VIDEO_COMMENTS_KEY = 'asiaflix_user_video_comments_v1';
+const USER_COMMENT_LIKES_KEY = 'asiaflix_user_comment_likes_v1';
+const USER_VIDEO_DOWNLOADS_KEY = 'asiaflix_user_video_downloads_v1';
+
+export function isVideoLikedByMe(itemId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const map: Record<string, boolean> = JSON.parse(localStorage.getItem(USER_VIDEO_LIKES_KEY) || '{}');
+    return Boolean(map[itemId]);
+  } catch {
+    return false;
+  }
+}
+
+export function toggleVideoLikeByMe(itemId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const map: Record<string, boolean> = JSON.parse(localStorage.getItem(USER_VIDEO_LIKES_KEY) || '{}');
+    const next = !map[itemId];
+    map[itemId] = next;
+    localStorage.setItem(USER_VIDEO_LIKES_KEY, JSON.stringify(map));
+    return next;
+  } catch {
+    return true;
+  }
+}
+
+export function isVideoDownloadedStatByMe(itemId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const map: Record<string, boolean> = JSON.parse(localStorage.getItem(USER_VIDEO_DOWNLOADS_KEY) || '{}');
+    return Boolean(map[itemId]);
+  } catch {
+    return false;
+  }
+}
+
+export function markVideoDownloadedStatByMe(itemId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const map: Record<string, boolean> = JSON.parse(localStorage.getItem(USER_VIDEO_DOWNLOADS_KEY) || '{}');
+    map[itemId] = true;
+    localStorage.setItem(USER_VIDEO_DOWNLOADS_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+const COMMENT_INDIAN_USERS = [
+  { name: 'Ananya Sharma', handle: '@ananya_sharma' },
+  { name: 'Rohan Kapoor', handle: '@rohan_kapoor' },
+  { name: 'Meera Nair', handle: '@meera_nair' },
+  { name: 'Kabir Verma', handle: '@kabir_verma' },
+  { name: 'Zoya Khan', handle: '@zoya_khan' },
+  { name: 'Arjun Patel', handle: '@arjun_patel' },
+  { name: 'Priya Mehta', handle: '@priya_mehta' },
+  { name: 'Vihaan Iyer', handle: '@vihaan_iyer' },
+  { name: 'Ishita Rao', handle: '@ishita_rao' },
+  { name: 'Aditya Singh', handle: '@aditya_singh' },
+  { name: 'Tara Joshi', handle: '@tara_joshi' },
+  { name: 'Dev Malhotra', handle: '@dev_malhotra' },
+  { name: 'Naina Desai', handle: '@naina_desai' },
+  { name: 'Siddharth Roy', handle: '@siddharth_roy' },
+  { name: 'Kavya Menon', handle: '@kavya_menon' },
+  { name: 'Aryan Gupta', handle: '@aryan_gupta' },
+  { name: 'Diya Chatterjee', handle: '@diya_chatterjee' },
+  { name: 'Saanvi Kulkarni', handle: '@saanvi_kulkarni' },
+  { name: 'Reyansh Chauhan', handle: '@reyansh_chauhan' },
+  { name: 'Aisha Siddiqui', handle: '@aisha_siddiqui' },
+  { name: 'Pranav Tiwari', handle: '@pranav_tiwari' },
+  { name: 'Shreya Bansal', handle: '@shreya_bansal' },
+  { name: 'Riya Agarwal', handle: '@riya_agarwal' },
+  { name: 'Kartik Sinha', handle: '@kartik_sinha' },
+];
+
+const COMMENT_INTL_USERS = [
+  {
+    name: '김지훈',
+    handle: '@jihoon_seoul',
+    drama: ['이 장면 진짜 레전드 🔥', '영상미 미쳤다 진짜 최고 👍', '1080p 화질 너무 깔끔해요!'],
+    music: ['이 노래 매일 밤 반복 재생 중 🎧', '가사 싱크 완벽하고 음질 최고 ✨'],
+  },
+  {
+    name: 'Camila Mendoza',
+    handle: '@camila_latam',
+    drama: ['¡Qué escena tan brutal, no puedo parar de verla! ❤️', 'La calidad 1080p se ve increíble 🔥'],
+    music: ['¡Esta canción no sale de mi cabeza! 🎶', 'Audio súper limpio, puro arte ✨'],
+  },
+  {
+    name: 'Putri Ayu',
+    handle: '@putri_jakarta',
+    drama: ['Bagus banget episodenya, bikin baper 😭', 'Nonton 1080p di sini lancar banget 🔥'],
+    music: ['Lagunya enak banget buat nemenin malam 🎧', 'Liriknya pas banget, merinding ✨'],
+  },
+  {
+    name: 'Angelica Santos',
+    handle: '@angelica_mnl',
+    drama: ['Grabe ang ganda ng episode na ito! 👏', 'Sobrang linaw ng 1080p stream ❤️'],
+    music: ['LSS na ako sa kantang ito! 🎵', 'Ang linis ng tunog at lyrics sync 🔥'],
+  },
+  {
+    name: 'ليلى المنصور',
+    handle: '@layla_dubai',
+    drama: ['مشهد رائع وجودة ١٠٨٠ خرافية 🔥', 'أجمل مسلسل تابعته هذه السنة ❤️'],
+    music: ['أغنية تأسر القلب وصوت نقي جداً 🎧', 'إبداع حقيقي في اختيار الموسيقى ✨'],
+  },
+];
+
+const COMMENT_SHORT_TAGS = [
+  'kdrama', 'cinema', 'prime', 'ost', 'vibes', 'binge', 'hd', 'reels',
+];
+
+const COMMENT_AVATAR_COLORS = [
+  'from-[#e50914] to-[#ff1e56]',
+  'from-[#ff1e56] to-[#ff7a00]',
+  'from-amber-500 to-orange-600',
+  'from-rose-500 to-red-600',
+  'from-emerald-500 to-teal-600',
+  'from-sky-500 to-blue-600',
+];
+
+const APP_LAUNCH_EPOCH_MS = Date.UTC(2026, 10, 1); // November 1, 2026 launch anchor
+
+function formatAppAnchoredRelativeTime(hoursBack: number, releasedAtMs?: number): string {
+  const now = Date.now();
+  const uploadAnchor = Math.max(APP_LAUNCH_EPOCH_MS, releasedAtMs && releasedAtMs > 0 ? releasedAtMs : APP_LAUNCH_EPOCH_MS);
+  const minAllowedMs = Math.min(now, uploadAnchor);
+  const availableSpanMs = Math.max(60_000, now - minAllowedMs);
+  const requestedBackMs = Math.max(0.05, hoursBack) * 3_600_000;
+  const clampedMs = Math.max(minAllowedMs, now - (requestedBackMs % availableSpanMs));
+  const elapsedMin = Math.max(1, Math.floor((now - clampedMs) / 60_000));
+  if (elapsedMin < 5) return 'Just now';
+  if (elapsedMin < 60) return `${elapsedMin}m ago`;
+  const elapsedHours = Math.floor(elapsedMin / 60);
+  if (elapsedHours < 24) return `${elapsedHours} ${elapsedHours === 1 ? 'hour' : 'hours'} ago`;
+  const elapsedDays = Math.floor(elapsedHours / 24);
+  if (elapsedDays < 7) return `${elapsedDays} ${elapsedDays === 1 ? 'day' : 'days'} ago`;
+  const elapsedWeeks = Math.floor(elapsedDays / 7);
+  return `${Math.min(4, Math.max(1, elapsedWeeks))} ${elapsedWeeks === 1 ? 'week' : 'weeks'} ago`;
+}
+
+export function getSeededCommentsTotalPool(itemId: string): number {
+  const seed = hashMetricSeed(itemId || 'af');
+  return 10000 + (seed % 2001); // Deterministic 10,000 - 12,000 comment pool
+}
+
+function buildAllSeededVideoComments(params: {
+  itemId: string;
+  title: string;
+  baseLikes: number;
+  isMusic?: boolean;
+  releasedAtMs?: number;
+  dramaMeta?: VideoCommentDramaMeta;
+  maxRegularCount?: number;
+}): { pinnedComment: VideoCommentEntry | null; regularComments: VideoCommentEntry[] } {
+  const seed = hashMetricSeed(params.itemId);
+  const totalPoolSize = getSeededCommentsTotalPool(params.itemId);
+  const countToBuild = Math.min(totalPoolSize, Math.max(25, params.maxRegularCount ?? 25));
+  const ratioCap = Math.max(18, Math.round(params.baseLikes * 0.26));
+  const scaleLike = (preferred: number, fallbackRatio: number) =>
+    params.baseLikes >= preferred * 2 ? preferred : Math.max(6, Math.round(ratioCap * fallbackRatio));
+
+  const parsedYear = Number(params.dramaMeta?.releaseYear) || 2025;
+  const primaryCast = params.dramaMeta?.cast?.[0]?.trim() || 'the lead';
+
+  const topUser = COMMENT_INDIAN_USERS[seed % COMMENT_INDIAN_USERS.length];
+  const topViewerHandle = topUser.handle;
+
+  const pinnedComment: VideoCommentEntry = {
+    id: `seed-pinned-${params.itemId}`,
+    author: topUser.name,
+    username: topViewerHandle,
+    avatarUrl: `https://i.pravatar.cc/100?img=${(seed % 62) + 4}`,
+    avatarColor: 'from-[#e50914] to-[#ff7a00]',
+    pinned: true,
+    text: params.isMusic
+      ? `${params.title} in crystal clear 1080p hits different at midnight ❤️🎧`
+      : `Finally watching ${params.title} (${parsedYear}) in 1080p HD! ${primaryCast} nailed this scene 🔥`,
+    timeAgo: formatAppAnchoredRelativeTime(48 + (seed % 180), params.releasedAtMs),
+    likes: scaleLike(185_000, 0.34),
+    replies: [
+      {
+        id: `seed-pinned-reply-${params.itemId}`,
+        author: 'AsiaFlix Prime',
+        avatarUrl: '/logo-watermark.png',
+        isOfficialReply: true,
+        text: params.isMusic
+          ? `Thanks for vibing with AsiaFlix Music! ❤️✨`
+          : `Glad you're loving ${params.title} on AsiaFlix Prime! 🎬🔥`,
+        timeAgo: formatAppAnchoredRelativeTime(24 + (seed % 96), params.releasedAtMs),
+      },
+    ],
+  };
+
+  const indianShortMusic = [
+    `Listening on repeat tonight, pure sukoon 🎧✨`,
+    `Audio clarity aur lyrics sync ekdum top notch hai ❤️`,
+    `Midnight drive vibe check — 10/10 track 🔥`,
+    `Dil jeet liya is gaane ne 😭🎶`,
+    `Yaar yeh chorus seedha dil pe lagta hai ❤️`,
+    `Zero compression, studio feel on headphones 🎧`,
+  ];
+
+  const indianShortDrama = [
+    `${primaryCast}'s entry scene gave pure goosebumps 🔥`,
+    `1080p clarity + Hinglish fan dub ekdum mast hai ❤️`,
+    `Plot twist ne toh hila diya 🤯🎬`,
+    `Best episode of ${params.title} so far! 👏`,
+    `BGM aur acting dono fire hai bhai 🔥🔥`,
+    `Cannot wait for the next episode 😭✨`,
+    `Watched in one sitting — zero buffering! 🍿`,
+    `Hinglish dialogue timing feels so natural ❤️`,
+  ];
+
+  const regularComments: VideoCommentEntry[] = [];
+
+  for (let i = 0; i < countToBuild; i++) {
+    const likesFloor =
+      i === 0
+        ? scaleLike(88_000, 0.22)
+        : i === 1
+        ? scaleLike(34_000, 0.15)
+        : i < 5
+        ? scaleLike(9_500, 0.09)
+        : Math.max(2, Math.round((420 / ((i % 90) + 1)) * (1 + ((seed + i) % 5) * 0.35)));
+
+    const anchorHours =
+      likesFloor >= 5000
+        ? 4 + ((seed + i * 17) % 140)
+        : ((seed + i * 7) % 360) + 0.2;
+    const timeAgo = formatAppAnchoredRelativeTime(anchorHours, params.releasedAtMs);
+
+    // ~80% Indian viewers (index % 5 !== 0) / ~20% native-script international viewers (index % 5 === 0)
+    const isInternational = i % 5 === 4;
+    let displayName: string;
+    let handle: string;
+    let text: string;
+
+    if (isInternational) {
+      const intl = COMMENT_INTL_USERS[(seed + Math.floor(i / 5)) % COMMENT_INTL_USERS.length];
+      const suffix = i > 10 ? `_${((seed + i * 13) % 89) + 10}` : '';
+      displayName = intl.name;
+      handle = `${intl.handle}${suffix}`;
+      const intlPool = params.isMusic ? intl.music : intl.drama;
+      text = intlPool[(seed + i) % intlPool.length];
+    } else {
+      const u = COMMENT_INDIAN_USERS[(seed + i * 7) % COMMENT_INDIAN_USERS.length];
+      const tag = COMMENT_SHORT_TAGS[(seed + i * 3) % COMMENT_SHORT_TAGS.length];
+      const suffix = ((seed + i * 19) % 899) + 10;
+      displayName = u.name;
+      handle = i < 24 ? `${u.handle}_${tag}` : `${u.handle}_${suffix}`;
+      const indPool = params.isMusic ? indianShortMusic : indianShortDrama;
+      text = indPool[(seed + i) % indPool.length];
+    }
+
+    regularComments.push({
+      id: `seed-${params.itemId}-${i}`,
+      author: displayName,
+      username: handle,
+      avatarUrl: `https://i.pravatar.cc/100?img=${((seed + i * 7) % 66) + 2}`,
+      avatarColor: COMMENT_AVATAR_COLORS[(seed + i) % COMMENT_AVATAR_COLORS.length],
+      pinned: false,
+      text,
+      timeAgo,
+      likes: likesFloor,
+      replies: [],
+    });
+  }
+
+  return { pinnedComment, regularComments };
+}
+
+export function getSeededVideoComments(params: {
+  itemId: string;
+  title: string;
+  baseLikes: number;
+  isMusic?: boolean;
+  releasedAtMs?: number;
+  dramaMeta?: VideoCommentDramaMeta;
+  limit?: number;
+}): VideoCommentEntry[] {
+  const maxRegular = Math.max(25, params.limit || 25);
+  const { pinnedComment, regularComments } = buildAllSeededVideoComments({
+    ...params,
+    maxRegularCount: maxRegular,
+  });
+
+  let userComments: VideoCommentEntry[] = [];
+  let likedMap: Record<string, boolean> = {};
+  if (typeof window !== 'undefined') {
+    try {
+      const allComments = JSON.parse(localStorage.getItem(USER_VIDEO_COMMENTS_KEY) || '{}');
+      if (Array.isArray(allComments[params.itemId])) {
+        userComments = allComments[params.itemId];
+      }
+      likedMap = JSON.parse(localStorage.getItem(USER_COMMENT_LIKES_KEY) || '{}');
+    } catch {}
+  }
+
+  const combined: VideoCommentEntry[] = [
+    ...(pinnedComment ? [pinnedComment] : []),
+    ...userComments,
+    ...regularComments,
+  ];
+
+  return combined.map((c) => ({
+    ...c,
+    likedByMe: Boolean(likedMap[c.id]),
+  }));
+}
+
+export function getVideoCommentsHasMore(params: {
+  itemId: string;
+  loadedRegularCount: number;
+}): boolean {
+  return params.loadedRegularCount < getSeededCommentsTotalPool(params.itemId);
+}
+
+export function addUserVideoComment(
+  itemId: string,
+  author: string,
+  text: string,
+  options?: { username?: string; avatarUrl?: string }
+): VideoCommentEntry[] {
+  const cleanText = text.trim();
+  if (!cleanText || typeof window === 'undefined') return [];
+  const fallbackAvatarSeed = (hashMetricSeed(author || itemId) % 64) + 3;
+  const entry: VideoCommentEntry = {
+    id: `uc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    author: author.trim() || 'VIP Member',
+    username: options?.username?.trim() || `@${(author.trim() || 'vipmember').toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+    avatarUrl: options?.avatarUrl || `https://i.pravatar.cc/100?img=${fallbackAvatarSeed}`,
+    avatarColor: 'from-[#e50914] to-[#ff7a00]',
+    pinned: false,
+    text: cleanText,
+    timeAgo: 'Just now',
+    likes: 1,
+    likedByMe: true,
+    replies: [],
+  };
+  try {
+    const all = JSON.parse(localStorage.getItem(USER_VIDEO_COMMENTS_KEY) || '{}');
+    const prev: VideoCommentEntry[] = Array.isArray(all[itemId]) ? all[itemId] : [];
+    all[itemId] = [entry, ...prev];
+    localStorage.setItem(USER_VIDEO_COMMENTS_KEY, JSON.stringify(all));
+    return all[itemId];
+  } catch {
+    return [entry];
+  }
+}
+
+export function addUserCommentReply(
+  itemId: string,
+  commentId: string,
+  author: string,
+  replyText: string
+): void {
+  const clean = replyText.trim();
+  if (!clean || typeof window === 'undefined') return;
+  try {
+    const all = JSON.parse(localStorage.getItem(USER_VIDEO_COMMENTS_KEY) || '{}');
+    const list: VideoCommentEntry[] = Array.isArray(all[itemId]) ? all[itemId] : [];
+    const idx = list.findIndex((c) => c.id === commentId);
+    if (idx >= 0) {
+      const prevReplies = list[idx].replies || [];
+      list[idx].replies = [
+        ...prevReplies,
+        { id: `rep-${Date.now()}`, author: author.trim() || 'VIP Member', text: clean, timeAgo: 'Just now' },
+      ];
+      all[itemId] = list;
+      localStorage.setItem(USER_VIDEO_COMMENTS_KEY, JSON.stringify(all));
+    }
+  } catch {}
+}
+
+export function toggleCommentLikeByMe(commentId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const map: Record<string, boolean> = JSON.parse(localStorage.getItem(USER_COMMENT_LIKES_KEY) || '{}');
+    const next = !map[commentId];
+    map[commentId] = next;
+    localStorage.setItem(USER_COMMENT_LIKES_KEY, JSON.stringify(map));
+    return next;
+  } catch {
+    return true;
+  }
+}
+
+export type AppThemeMode = 'default' | 'dark' | 'eye-protect';
+export const APP_THEME_STORAGE_KEY = 'asiaflix_app_theme_v1';
+export const APP_THEME_UPDATED_EVENT = 'asiaflix-theme-updated';
+
+export function getAppTheme(): AppThemeMode {
+  if (typeof window === 'undefined') return 'default';
+  try {
+    const raw = localStorage.getItem(APP_THEME_STORAGE_KEY);
+    if (raw === 'dark' || raw === 'eye-protect' || raw === 'default') return raw;
+  } catch {}
+  return 'default';
+}
+
+export function applyAppThemeToDom(theme: AppThemeMode): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.classList.remove('theme-default', 'theme-dark', 'theme-eye-protect');
+  root.classList.add(`theme-${theme}`);
+}
+
+export function setAppTheme(theme: AppThemeMode): void {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(APP_THEME_STORAGE_KEY, theme);
+    } catch {}
+    applyAppThemeToDom(theme);
+    window.dispatchEvent(new CustomEvent(APP_THEME_UPDATED_EVENT, { detail: theme }));
+  }
+}

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1360, initial-scale=0.28, minimum-scale=0.2, maximum-scale=2.0, user-scalable=yes" />
+    <script>
+      (function () {
+        try {
+          var isApp =
+            (window.matchMedia &&
+              (window.matchMedia('(display-mode: standalone)').matches ||
+                window.matchMedia('(display-mode: fullscreen)').matches ||
+                window.matchMedia('(display-mode: window-controls-overlay)').matches)) ||
+            window.navigator.standalone === true ||
+            window.location.search.indexOf('mode=standalone') !== -1 ||
+            document.referrer.indexOf('android-app://') !== -1;
+          if (isApp) {
+            var vp = document.querySelector('meta[name="viewport"]');
+            if (vp) {
+              vp.setAttribute(
+                'content',
+                'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover'
+              );
+            }
+            document.documentElement.classList.add('installed-app-mode');
+          }
+          window.__deferredInstallPrompt = null;
+          window.addEventListener('beforeinstallprompt', function (e) {
+            e.preventDefault();
+            window.__deferredInstallPrompt = e;
+          });
+        } catch (e) {}
+      })();
+    </script>
+    <title>AsiaFlix Prime</title>
+    <meta name="application-name" content="AsiaFlix Prime" />
+    <meta name="apple-mobile-web-app-title" content="AsiaFlix Prime" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#07070c" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
+    <meta name="description" content="Stream Asian Dramas & Movies in Clean Hindi Audio & 1080p HD. Private VIP network with Watchlist, notifications, and instant Telegram episode links." />
+    <meta name="robots" content="index, follow" />
+    <meta name="google-site-verification" content="5rGXivjgZLvX59yBK6zjERCcvjwe_ZdUGbx5IzhkA2k" />
+    <link rel="canonical" href="https://asiaflixprime.pages.dev/" />
+    <meta property="og:title" content="AsiaFlix Prime - K-Drama & Movies VIP Portal" />
+    <meta property="og:description" content="Stream Asian Dramas & Movies in Clean Hindi Audio & 1080p HD. Private VIP network with Watchlist, notifications, and instant Telegram episode links." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://asiaflixprime.pages.dev/" />
+    <meta property="og:site_name" content="AsiaFlix Prime" />
+    <meta property="og:image" content="https://asiaflixprime.pages.dev/pwa-512x512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AsiaFlix Prime - K-Drama & Movies VIP Portal" />
+    <meta name="twitter:description" content="Stream Asian Dramas & Movies in Clean Hindi Audio & 1080p HD. Private VIP network with Watchlist, notifications, and instant Telegram episode links." />
+    <meta name="twitter:image" content="https://asiaflixprime.pages.dev/pwa-512x512.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Outfit:wght@600;700;800;900&family=Playfair+Display:ital,wght@0,800;0,900;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=2" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png?v=2" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "AsiaFlix Prime",
+            "alternateName": ["AsiaFlix", "AsiaFlix Prime VIP", "AsiaFlix K-Drama"],
+            "url": "https://asiaflixprime.pages.dev/",
+            "logo": "https://asiaflixprime.pages.dev/pwa-512x512.png"
+          },
+          {
+            "@type": "Organization",
+            "name": "AsiaFlix Prime",
+            "alternateName": ["AsiaFlix", "AsiaFlix Prime VIP", "AsiaFlix K-Drama"],
+            "url": "https://asiaflixprime.pages.dev/",
+            "logo": "https://asiaflixprime.pages.dev/pwa-512x512.png"
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body class="bg-[#000000] text-white font-['Plus_Jakarta_Sans',sans-serif] antialiased selection:bg-[#e50914] selection:text-white min-h-screen">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

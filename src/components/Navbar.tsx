@@ -1,0 +1,705 @@
+import React, { useRef, useState, useEffect } from 'react';
+import { 
+  Bell, 
+  Bookmark, 
+  Gamepad2, 
+  Headphones, 
+  Film, 
+  Send, 
+  Search,
+  Home,
+  Share2,
+  Check,
+  Flame,
+  Trophy,
+  Download,
+  Menu,
+  MoreVertical,
+  Clapperboard,
+  Dices,
+  BookOpen,
+  RefreshCw,
+} from 'lucide-react';
+import { ParticleMode } from './SakuraCanvas';
+import { VipProfile } from '../types/drama';
+import { VipStats, getVipRankMeta } from '../services/vipPlayerHelper';
+import { useTransparentLogo } from './AnimatedChannelLogo';
+import { useAppTranslation } from '../services/i18nEngine';
+import { useAppInstallEnabled } from '../services/videoEditsService';
+
+interface NavbarProps {
+  unreadNotifsCount: number;
+  watchlistCount: number;
+  sakuraEnabled: boolean;
+  particleMode?: ParticleMode;
+  onToggleSakura: () => void;
+  onOpenNotifications: () => void;
+  onOpenWatchlist: () => void;
+  onOpenArcade: () => void;
+  onOpenSupport: () => void;
+  onOpenRequest: () => void;
+  onOpenAdmin: () => void;
+  isAdminAuthenticated?: boolean;
+  logoUrl?: string;
+  sheetSyncCount?: number;
+  isSheetSyncing?: boolean;
+  onRefreshSheet?: () => void;
+  onOpenSearch?: () => void;
+  onGoHome?: () => void;
+  onOpenSearchModal?: () => void;
+  vipStats?: VipStats;
+  vipProfile?: VipProfile | null;
+  onOpenProfile?: () => void;
+  onOpenClips?: () => void;
+  onOpenMusic?: () => void;
+  onSurpriseMe?: () => void;
+  onInstallApp?: () => void;
+  onOpenAppDownloadModal?: () => void;
+  isAppInstalled?: boolean;
+  isInstalledApp?: boolean;
+  onOpenAppMenu?: () => void;
+  onOpenAsiaFlixUse?: () => void;
+  onOpenAppUpdate?: () => void;
+  hasAppUpdate?: boolean;
+  activeAppQuickChip?: 'all' | 'K-Drama' | 'C-Drama' | 'Asian Movies' | 'Hindi Dubbed' | 'schedule';
+  onSelectAppQuickChip?: (chip: 'all' | 'K-Drama' | 'C-Drama' | 'Asian Movies' | 'Hindi Dubbed' | 'schedule') => void;
+  isUserBirthdayToday?: boolean;
+  isMusicOpen?: boolean;
+  isRouletteOpen?: boolean;
+}
+
+export const Navbar: React.FC<NavbarProps> = ({
+  unreadNotifsCount,
+  watchlistCount,
+  sakuraEnabled,
+  particleMode = sakuraEnabled ? 'snow' : 'off',
+  onToggleSakura,
+  onOpenNotifications,
+  onOpenWatchlist,
+  onOpenArcade,
+  onOpenSupport,
+  onOpenRequest,
+  onOpenAdmin,
+  isAdminAuthenticated = false,
+  logoUrl,
+  sheetSyncCount = 202,
+  isSheetSyncing = false,
+  onRefreshSheet,
+  onOpenSearch,
+  onGoHome,
+  onOpenSearchModal,
+  vipStats,
+  vipProfile,
+  onOpenProfile,
+  onOpenClips,
+  onOpenMusic,
+  onSurpriseMe,
+  onInstallApp,
+  onOpenAppDownloadModal,
+  isAppInstalled = false,
+  isInstalledApp = false,
+  onOpenAppMenu,
+  onOpenAsiaFlixUse,
+  isMusicOpen = false,
+  isRouletteOpen = false,
+  onOpenAppUpdate,
+  hasAppUpdate = false,
+  activeAppQuickChip = 'all',
+  onSelectAppQuickChip,
+  isUserBirthdayToday = false,
+}) => {
+  const { t } = useAppTranslation();
+  const appInstallEnabled = useAppInstallEnabled();
+  const logoClicksRef = useRef(0);
+  const logoTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [showVipPopover, setShowVipPopover] = useState(false);
+  const vipPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showVipPopover) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (vipPopoverRef.current && !vipPopoverRef.current.contains(e.target as Node)) {
+        setShowVipPopover(false);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    return () => window.removeEventListener('mousedown', handleOutside);
+  }, [showVipPopover]);
+
+  const effectiveStats: VipStats = vipStats || {
+    totalMinutes: 0,
+    totalSecondsCarry: 0,
+    episodesCompleted: 0,
+    streakDays: 0,
+    lastWatchDate: '',
+  };
+  const vipRank = getVipRankMeta(effectiveStats.totalMinutes);
+  const transparentLogoSrc = useTransparentLogo(logoUrl);
+
+  const handleCopyPortalLink = () => {
+    navigator.clipboard.writeText('https://asiaflixprime.pages.dev/');
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2500);
+  };
+
+  const handleOpenSearchAction = onOpenSearchModal || onOpenSearch;
+
+  const handleLogoClick = (e: React.MouseEvent) => {
+    logoClicksRef.current += 1;
+    if (logoTimerRef.current) clearTimeout(logoTimerRef.current);
+
+    if (logoClicksRef.current >= 3) {
+      e.preventDefault();
+      logoClicksRef.current = 0;
+      onOpenAdmin();
+      return;
+    }
+
+    logoTimerRef.current = setTimeout(() => {
+      logoClicksRef.current = 0;
+    }, 900);
+
+    if (onGoHome && !isInstalledApp) {
+      onGoHome();
+    }
+  };
+
+  if (isInstalledApp) {
+    const appQuickChips: Array<{
+      id: 'all' | 'K-Drama' | 'C-Drama' | 'Asian Movies' | 'Hindi Dubbed' | 'schedule';
+      label: string;
+    }> = [
+      { id: 'all', label: 'All' },
+      { id: 'K-Drama', label: 'K-Drama' },
+      { id: 'C-Drama', label: 'C-Drama' },
+      { id: 'Asian Movies', label: 'Movies' },
+      { id: 'Hindi Dubbed', label: 'Hindi Dubbed' },
+      { id: 'schedule', label: 'Schedule' },
+    ];
+
+    return (
+      <header className="sticky top-0 z-50 w-full bg-white/[0.05] backdrop-blur-2xl border-b border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.35)]">
+        {/* Main Native App Top Bar */}
+        <div className="max-w-[1440px] mx-auto h-14 px-4 flex items-center justify-between gap-3">
+          {/* Left: Official Brand Emblem + Title */}
+          <button
+            type="button"
+            onClick={(e) => {
+              if (onGoHome) onGoHome();
+              handleLogoClick(e);
+            }}
+            className="flex items-center gap-2.5 min-w-0 cursor-pointer select-none group"
+          >
+            <div className="relative shrink-0">
+              <img
+                src={transparentLogoSrc}
+                alt="AsiaFlix Prime"
+                referrerPolicy="no-referrer"
+                style={{
+                  filter: 'url(#asiaflix-remove-black) drop-shadow(0 0 14px rgba(255,42,133,0.7))',
+                  mixBlendMode: 'screen',
+                  background: 'transparent',
+                }}
+                className="w-9 h-9 object-contain shrink-0"
+              />
+              {isUserBirthdayToday && (
+                <span className="pointer-events-none absolute -top-2 -right-1.5 text-xs animate-bounce drop-shadow">
+                  🎈
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+              <span className="text-base sm:text-lg font-black tracking-tight text-white whitespace-nowrap group-hover:text-red-400 transition-colors">
+                AsiaFlix
+              </span>
+              <span className="bg-[#e50914] text-white text-[9px] font-black tracking-wider px-1.5 py-0.5 rounded shrink-0">
+                PRIME
+              </span>
+            </div>
+          </button>
+
+          {/* Right: Mini Avatar Chip (VIP Profile), Notifications Bell, and 3-Lines Category Drawer */}
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenProfile && (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                className="h-9 pl-1.5 pr-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/15 text-white flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                aria-label="Open VIP Profile"
+                title={vipProfile ? `${vipProfile.name} • VIP Profile` : 'Create VIP Profile'}
+              >
+                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-[#e50914] to-rose-700 flex items-center justify-center text-[11px] font-black text-white overflow-hidden shadow">
+                  {vipProfile?.avatar && (vipProfile.avatar.startsWith('data:image') || vipProfile.avatar.startsWith('http')) ? (
+                    <img src={vipProfile.avatar} alt={vipProfile.name} className="w-full h-full object-cover" />
+                  ) : (
+                    (vipProfile?.name?.trim()?.[0] || 'A').toUpperCase()
+                  )}
+                </span>
+                <span className="text-[11px] font-extrabold max-w-[68px] truncate">
+                  {vipProfile?.name || 'Account'}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              className="relative w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
+              aria-label="Release Notifications"
+              title="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotifsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#e50914] text-white text-[10px] font-black flex items-center justify-center shadow">
+                  {unreadNotifsCount}
+                </span>
+              )}
+            </button>
+
+            {onOpenAppMenu && (
+              <button
+                type="button"
+                onClick={onOpenAppMenu}
+                className="h-10 px-3 rounded-xl bg-white/[0.08] hover:bg-[#e50914] border border-white/15 hover:border-[#e50914] text-white flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                aria-label="Open App Menu"
+                title="Categories & Options Menu"
+              >
+                <Menu className="w-4 h-4" />
+                <MoreVertical className="w-3.5 h-3.5 opacity-80" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Single-Line Horizontally Scrollable Quick App Category Pills + Surprise Me */}
+        {onSelectAppQuickChip && (
+          <div className="max-w-[1440px] mx-auto px-4 pb-2.5 pt-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {appQuickChips.map((chip) => {
+              const isActive = activeAppQuickChip === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => onSelectAppQuickChip(chip.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-[#e50914] text-white border-[#e50914] shadow-[0_0_12px_rgba(229,9,20,0.45)]'
+                      : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 border-white/10'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+            {onSurpriseMe && (
+              <button
+                type="button"
+                onClick={onSurpriseMe}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border flex items-center gap-1.5 transition-all cursor-pointer ${
+                  isRouletteOpen
+                    ? 'bg-gradient-to-r from-[#e50914] to-[#ff7a00] text-white border-[#ff4d6d] shadow-[0_0_16px_rgba(229,9,20,0.45)]'
+                    : 'bg-white/[0.06] border-white/10 text-gray-300 hover:bg-white/[0.12] hover:text-white'
+                }`}
+                title="Spin VIP Drama Roulette"
+              >
+                <Dices className="w-3.5 h-3.5" />
+                <span>Surprise Me</span>
+              </button>
+            )}
+          </div>
+        )}
+      </header>
+    );
+  }
+
+  return (
+    <header className="fixed top-0 left-0 right-0 z-50 bg-white/[0.05] backdrop-blur-2xl border-b border-white/15 shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-all">
+      <div className="max-w-[1600px] mx-auto px-3 md:px-4 py-2 md:py-2.5 flex items-center justify-between gap-2 w-full">
+        {/* Brand */}
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
+          <div onClick={handleLogoClick} className="flex items-center gap-2 group cursor-pointer select-none shrink-0">
+            <div className="relative w-10 h-10 md:w-11 md:h-11 min-w-[40px] min-h-[40px] md:min-w-[44px] md:min-h-[44px] shrink-0 flex items-center justify-center">
+              <img 
+                src={transparentLogoSrc} 
+                alt="AsiaFlix Prime" 
+                referrerPolicy="no-referrer"
+                style={{
+                  filter: 'url(#asiaflix-remove-black) drop-shadow(0 0 14px rgba(255,42,133,0.7))',
+                  mixBlendMode: 'screen',
+                  background: 'transparent',
+                }}
+                className="w-full h-full shrink-0 object-contain group-hover:scale-105 transition-transform"
+              />
+              {isUserBirthdayToday && (
+                <span className="pointer-events-none absolute -top-2 -right-1 text-xs animate-bounce drop-shadow">
+                  🎈
+                </span>
+              )}
+              <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 md:w-3 md:h-3 bg-emerald-500 rounded-full border-2 border-[#08080c]" title="Network Active" />
+            </div>
+            <div className="shrink-0 whitespace-nowrap flex flex-col justify-center">
+              <div className="flex items-center gap-1.5 leading-none whitespace-nowrap">
+                <span className="text-base md:text-xl font-black tracking-tight text-white whitespace-nowrap group-hover:text-red-500 transition-colors">
+                  AsiaFlix
+                </span>
+                <span className="bg-[#e50914] text-white text-[9px] md:text-[10px] font-black tracking-wider px-1.5 py-0.5 rounded shadow-sm shrink-0">
+                  PRIME
+                </span>
+              </div>
+              <p className="hidden sm:flex text-[9px] font-bold text-zinc-400 tracking-wider items-center gap-1 mt-0.5 leading-none">
+                PRIVATE VIP NETWORK 🐰
+              </p>
+              <div className="flex items-center gap-1 mt-0.5 leading-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-[9px] text-emerald-400 font-bold tracking-tight">VIP Network Live</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Action Controls (horizontally scrollable on narrow mobile screens, never squashed) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 py-0.5">
+          {/* VIP Binge Level & Daily Streak Badge */}
+          <div className="shrink-0" ref={vipPopoverRef}>
+            <button
+              onClick={() => setShowVipPopover((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 md:py-2 rounded-xl bg-gradient-to-r ${vipRank.gradientClass} border text-xs md:text-[12px] font-black transition-all shadow-[0_0_14px_rgba(245,158,11,0.2)] hover:scale-105 active:scale-95 cursor-pointer whitespace-nowrap shrink-0`}
+              title="View your VIP Binge Level & Watch Streak"
+            >
+              <span>{vipRank.title}</span>
+              <span className="opacity-60">•</span>
+              <span className="flex items-center gap-0.5 text-amber-300">
+                🔥 {effectiveStats.streakDays}d
+              </span>
+            </button>
+
+            {showVipPopover && (
+              <div className="fixed right-3 top-14 w-72 rounded-2xl bg-[#0e101c]/80 backdrop-blur-2xl border border-amber-400/35 shadow-[0_20px_50px_rgba(0,0,0,0.75)] p-4 z-[60] space-y-3 animate-fade-in">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-amber-400" />
+                    <span className="text-xs font-black text-white uppercase tracking-wider">VIP Binge Profile</span>
+                  </div>
+                  <span className="text-[11px] font-black px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                    {vipRank.title}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-2 rounded-xl bg-white/[0.04] border border-white/10">
+                    <div className="text-sm font-black text-white">{effectiveStats.totalMinutes}m</div>
+                    <div className="text-[10px] text-zinc-400 font-bold">Binged</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white/[0.04] border border-white/10">
+                    <div className="text-sm font-black text-emerald-300">{effectiveStats.episodesCompleted}</div>
+                    <div className="text-[10px] text-zinc-400 font-bold">Eps Done</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white/[0.04] border border-white/10">
+                    <div className="text-sm font-black text-amber-300 flex items-center justify-center gap-0.5">
+                      <Flame className="w-3.5 h-3.5 text-amber-400" />
+                      {effectiveStats.streakDays}d
+                    </div>
+                    <div className="text-[10px] text-zinc-400 font-bold">Streak</div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-bold">
+                    <span className="text-zinc-400">
+                      {vipRank.nextRankTitle ? `Next: ${vipRank.nextRankTitle}` : 'Max VIP Rank Reached!'}
+                    </span>
+                    <span className="text-amber-300 font-black">{vipRank.progressPct}%</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#e50914] via-[#f59e0b] to-emerald-400 transition-all duration-500"
+                      style={{ width: `${vipRank.progressPct}%` }}
+                    />
+                  </div>
+                  {vipRank.nextRankMinutes !== null && (
+                    <p className="text-[10px] text-zinc-400">
+                      Watch <strong className="text-white">{Math.max(1, vipRank.nextRankMinutes - effectiveStats.totalMinutes)} more mins</strong> to level up!
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 1-Click Install App / Download APK Modal Trigger */}
+          {appInstallEnabled && (onInstallApp || onOpenAppDownloadModal) && !isAppInstalled && (
+            <button
+              onClick={onInstallApp || onOpenAppDownloadModal}
+              className="px-2.5 py-1.5 md:px-3 md:py-2 text-xs md:text-[13px] font-extrabold rounded-xl bg-emerald-500/15 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.2)]"
+              title="Install AsiaFlix Prime App to Home Screen"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>📲 Install App</span>
+            </button>
+          )}
+
+          {/* ALWAYS-VISIBLE PROMINENT HOME BUTTON (PHONE, TABLET, LAPTOP) */}
+          {onGoHome && (
+            <button
+              onClick={onGoHome}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-white/[0.06] hover:bg-[#e50914] border border-white/10 text-xs md:text-[13px] font-extrabold text-white transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0 group hover:scale-105 active:scale-95"
+              title="Return to Home Screen & Reset Filters"
+            >
+              <Home className="w-3.5 h-3.5 text-zinc-200 group-hover:text-white" />
+              <span>{t('home')}</span>
+            </button>
+          )}
+
+          {/* OFFICIAL HOW-TO-USE GUIDE BUTTON */}
+          {onOpenAsiaFlixUse && (
+            <button
+              type="button"
+              onClick={onOpenAsiaFlixUse}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/35 text-xs md:text-[13px] font-extrabold text-sky-200 hover:text-white transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+              title="How to Use AsiaFlix Prime App & Website"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-sky-300" />
+              <span>AsiaFlix Use</span>
+            </button>
+          )}
+
+          {/* ALWAYS-VISIBLE PROMINENT SEARCH BUTTON (Desktop Web) */}
+          {handleOpenSearchAction && (
+            <button
+              onClick={handleOpenSearchAction}
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-gradient-to-r from-[#e50914] to-[#ff2b54] hover:from-red-600 hover:to-pink-600 border border-red-500/40 text-xs md:text-[13px] font-extrabold text-white transition-all shadow-[0_0_15px_rgba(229,9,20,0.35)] cursor-pointer whitespace-nowrap shrink-0 hover:scale-105 active:scale-95"
+              title="Quick Search Dramas, Movies, and Cast"
+            >
+              <Search className="w-3.5 h-3.5 text-white" />
+              <span>{t('search')}</span>
+            </button>
+          )}
+
+          {/* Google Sheet Live Sync Pill */}
+          {onRefreshSheet && (
+            <button
+              onClick={onRefreshSheet}
+              disabled={isSheetSyncing}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs md:text-[13px] font-extrabold transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+              title="Click to live-sync dramas, links, and posters from catalog"
+            >
+              <span className={`w-2 h-2 rounded-full ${isSheetSyncing ? 'bg-amber-400 animate-spin' : 'bg-emerald-400 animate-pulse'}`} />
+              <span>{isSheetSyncing ? 'Syncing...' : `Sheet: ${sheetSyncCount} Live`}</span>
+              <span className={`text-xs ${isSheetSyncing ? 'animate-spin' : ''}`}>🔄</span>
+            </button>
+          )}
+
+          {/* Universal 1-Tap OTA App & Website Update Trigger */}
+          {onOpenAppUpdate && (
+            <button
+              type="button"
+              onClick={onOpenAppUpdate}
+              className={`relative flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl text-xs md:text-[13px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                hasAppUpdate
+                  ? 'bg-gradient-to-r from-[#e50914]/25 to-[#ff1e56]/25 hover:from-[#e50914]/35 hover:to-[#ff1e56]/35 border-[#ff1e56]/60 text-white shadow-[0_0_16px_rgba(229,9,20,0.35)]'
+                  : 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/35 text-emerald-200 hover:text-white shadow-[0_0_10px_rgba(16,185,129,0.2)]'
+              }`}
+              title={hasAppUpdate ? 'New Update Available!' : 'App Updated — Check Sync Status'}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${hasAppUpdate ? 'text-[#ff1e56]' : 'text-emerald-400'}`} />
+              <span>{t('appUpdate')}</span>
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  hasAppUpdate ? 'bg-[#ff1e56] animate-ping' : 'bg-emerald-400'
+                }`}
+              />
+            </button>
+          )}
+
+          {/* Falling Ambience Mode Cycler (Snow -> Sakura -> Embers -> Off) */}
+          {(() => {
+            const modeConfig: Record<ParticleMode, { icon: string; label: string; style: string }> = {
+              snow: {
+                icon: '❄️',
+                label: 'First Snow & Red Sparks (Click to switch)',
+                style: 'bg-sky-500/15 border-sky-400/35 text-sky-200 hover:bg-sky-500/25 shadow-[0_0_12px_rgba(56,189,248,0.2)]',
+              },
+              sakura: {
+                icon: '🌸',
+                label: 'Ruby-Pink Petals (Click to switch)',
+                style: 'bg-pink-500/15 border-pink-400/35 text-pink-200 hover:bg-pink-500/25 shadow-[0_0_12px_rgba(244,63,94,0.2)]',
+              },
+              embers: {
+                icon: '🔥',
+                label: 'Crimson & Gold Embers (Click to switch)',
+                style: 'bg-red-500/15 border-red-400/35 text-amber-200 hover:bg-red-500/25 shadow-[0_0_12px_rgba(229,9,20,0.25)]',
+              },
+              off: {
+                icon: '🚫',
+                label: 'Ambience: Off (Click to enable First Snow)',
+                style: 'bg-white/[0.03] border-white/10 text-zinc-400 hover:text-white hover:bg-white/[0.08]',
+              },
+            };
+            const activeCfg = modeConfig[particleMode];
+
+            return (
+              <button
+                onClick={onToggleSakura}
+                className={`px-2.5 py-1.5 md:py-2 rounded-xl text-xs md:text-[13px] font-extrabold transition-all border whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center ${activeCfg.style}`}
+                title={activeCfg.label}
+              >
+                <span className="text-sm leading-none">{activeCfg.icon}</span>
+              </button>
+            );
+          })()}
+
+          {/* Notifications Bell */}
+          <button
+            onClick={onOpenNotifications}
+            className="relative px-2.5 py-1.5 md:py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 text-zinc-200 hover:text-white transition-all whitespace-nowrap shrink-0 flex items-center justify-center cursor-pointer"
+            title="Release Notifications"
+          >
+            <Bell className="w-4 h-4" />
+            {unreadNotifsCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#e50914] text-white text-[10px] font-black flex items-center justify-center animate-bounce shadow-md">
+                {unreadNotifsCount}
+              </span>
+            )}
+          </button>
+
+          {/* Watchlist Quick Button */}
+          <button
+            onClick={onOpenWatchlist}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 text-xs md:text-[13px] font-extrabold text-zinc-200 hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            title="My Watchlist"
+          >
+            <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+            <span>{t('watchlist')}</span>
+            {watchlistCount > 0 && (
+              <span className="bg-amber-400/20 text-amber-300 px-1.5 py-0.5 text-[11px] rounded font-black">
+                {watchlistCount}
+              </span>
+            )}
+          </button>
+
+          {/* Arcade Modal Button */}
+          <button
+            onClick={onOpenArcade}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 text-xs md:text-[13px] font-extrabold text-zinc-200 hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            title="Drama Arcade (Memory, Quiz, Wheel)"
+          >
+            <Gamepad2 className="w-3.5 h-3.5 text-[#ff2b54]" />
+            <span>Arcade</span>
+          </button>
+
+          {/* Support Desk */}
+          <button
+            onClick={onOpenSupport}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 text-xs md:text-[13px] font-extrabold text-zinc-200 hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            title="Support Desk"
+          >
+            <Headphones className="w-3.5 h-3.5 text-sky-400" />
+            <span>Support</span>
+          </button>
+
+          {/* Request Drama */}
+          <button
+            onClick={onOpenRequest}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 text-xs md:text-[13px] font-extrabold text-zinc-200 hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            title="Request Drama"
+          >
+            <Film className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Request</span>
+          </button>
+
+          {/* Copy Official Invite Link */}
+          <button
+            onClick={handleCopyPortalLink}
+            className={`px-2.5 py-1.5 md:py-2 rounded-xl text-xs md:text-[13px] font-extrabold transition-all border whitespace-nowrap shrink-0 flex items-center justify-center cursor-pointer ${
+              linkCopied
+                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                : 'bg-white/[0.03] border-white/10 text-zinc-200 hover:text-white hover:bg-white/[0.08]'
+            }`}
+            title={linkCopied ? 'Copied https://asiaflixprime.pages.dev/' : 'Copy Invite Link (https://asiaflixprime.pages.dev/)'}
+          >
+            {linkCopied ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
+          </button>
+
+          {/* VIP Telegram Join Primary CTA */}
+          <a
+            href="https://t.me/+kdsMdfdfnSA1Zjll"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl bg-gradient-to-r from-[#e50914] to-[#ff2b54] text-white text-xs md:text-[13px] font-extrabold shadow-[0_0_20px_rgba(229,9,20,0.45)] hover:shadow-[0_0_28px_rgba(229,9,20,0.7)] hover:scale-[1.02] active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Join VIP</span>
+          </a>
+        </div>
+      </div>
+
+      {/* Sticky Quick Category Bar on Desktop & Mobile Website */}
+      {onSelectAppQuickChip && (
+        <div className="max-w-[1600px] mx-auto px-3 md:px-4 pb-2 pt-0.5 flex items-center gap-2 overflow-x-auto no-scrollbar border-t border-white/[0.05]">
+          {(
+            [
+              { id: 'all', label: `🏠 ${t('home')}` },
+              { id: 'K-Drama', label: `🎬 ${t('kdramas')}` },
+              { id: 'C-Drama', label: `📺 ${t('cdramas')}` },
+              { id: 'Asian Movies', label: `🎥 ${t('movies')}` },
+              { id: 'Hindi Dubbed', label: `🎧 ${t('hindiDubbed')}` },
+            ] as const
+          ).map((chip) => {
+            const isActive = activeAppQuickChip === chip.id;
+            return (
+              <button
+                key={`web-chip-${chip.id}`}
+                type="button"
+                onClick={() => onSelectAppQuickChip(chip.id)}
+                className={`px-3 py-1 rounded-full text-[11px] sm:text-xs whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-[#e50914] text-white font-bold border-[#e50914] shadow-[0_0_14px_rgba(229,9,20,0.45)]'
+                    : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-200 font-semibold border-white/10'
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+          {onOpenMusic && (
+            <button
+              type="button"
+              onClick={onOpenMusic}
+              className={`px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+                isMusicOpen
+                  ? 'bg-gradient-to-r from-[#e50914] to-[#ff7a00] text-white border-[#ff4d6d] shadow-[0_0_16px_rgba(229,9,20,0.45)]'
+                  : 'bg-white/[0.04] border-white/10 text-gray-300 hover:bg-white/[0.12] hover:text-white'
+              }`}
+              title="Open AsiaFlix Music OST Studio"
+            >
+              🎵 {t('asiaflixMusic')}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenWatchlist}
+            className="px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 border bg-white/[0.04] hover:bg-white/[0.12] text-gray-300 hover:text-white border-white/10 transition-all cursor-pointer"
+          >
+            ⭐ {t('myList')}
+          </button>
+          {onSurpriseMe && (
+            <button
+              type="button"
+              onClick={onSurpriseMe}
+              className={`px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 border inline-flex items-center gap-1 transition-all cursor-pointer ${
+                isRouletteOpen
+                  ? 'bg-gradient-to-r from-[#e50914] to-[#ff7a00] text-white border-[#ff4d6d] shadow-[0_0_16px_rgba(229,9,20,0.45)]'
+                  : 'bg-white/[0.04] border-white/10 text-gray-300 hover:bg-white/[0.12] hover:text-white'
+              }`}
+              title="Play a surprise top-rated series or movie"
+            >
+              <Dices className="w-3.5 h-3.5" />
+              <span>🎲 {t('surpriseMe')}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </header>
+  );
+};
